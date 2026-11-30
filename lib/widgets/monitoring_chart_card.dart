@@ -1,11 +1,9 @@
 import 'package:material_ui/material_ui.dart';
-import 'package:fl_chart/fl_chart.dart';
 import 'package:provider/provider.dart';
 import '../core/constants/app_colors.dart';
-import '../core/utils/date_formatter.dart';
 import '../models/sensor_model.dart';
-import '../models/sensor_reading_model.dart';
 import '../providers/sensor_simulation_provider.dart';
+import 'sensor_radial_arc_gauge.dart';
 
 enum ChartParameter {
   turbidity,
@@ -36,8 +34,6 @@ class MonitoringChartCard extends StatefulWidget {
 
 class _MonitoringChartCardState extends State<MonitoringChartCard> {
   ChartParameter _selectedParameter = ChartParameter.turbidity;
-  String _selectedRange = '24 Jam';
-  final List<String> _ranges = ['1 Jam', '6 Jam', '24 Jam'];
 
   @override
   Widget build(BuildContext context) {
@@ -65,17 +61,6 @@ class _MonitoringChartCardState extends State<MonitoringChartCard> {
         break;
     }
 
-    List<SensorReadingModel> inReadings = inletSensor?.readings ?? [];
-    List<SensorReadingModel> outReadings = outletSensor?.readings ?? [];
-
-    if (_selectedRange == '1 Jam') {
-      inReadings = inReadings.take(4).toList();
-      outReadings = outReadings.take(4).toList();
-    } else if (_selectedRange == '6 Jam') {
-      inReadings = inReadings.take(8).toList();
-      outReadings = outReadings.take(8).toList();
-    }
-
     return Container(
       padding: const EdgeInsets.all(14),
       decoration: BoxDecoration(
@@ -88,22 +73,28 @@ class _MonitoringChartCardState extends State<MonitoringChartCard> {
         children: [
           // Section Header
           Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
-              const Row(
-                children: [
-                  Icon(Icons.show_chart_rounded, color: AppColors.techBlue, size: 18),
-                  SizedBox(width: 6),
-                  Text(
-                    'Grafik Tren Parameter',
-                    style: TextStyle(
-                      fontSize: 13,
-                      fontWeight: FontWeight.bold,
-                      color: AppColors.navyBlue,
+              const Expanded(
+                child: Row(
+                  children: [
+                    Icon(Icons.speed_rounded, color: AppColors.techBlue, size: 18),
+                    SizedBox(width: 6),
+                    Flexible(
+                      child: Text(
+                        'Grafik Gauge Parameter',
+                        style: TextStyle(
+                          fontSize: 13,
+                          fontWeight: FontWeight.bold,
+                          color: AppColors.navyBlue,
+                        ),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
                     ),
-                  ),
-                ],
+                  ],
+                ),
               ),
+              const SizedBox(width: 8),
               // Current Reading Info Tag
               Container(
                 padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
@@ -115,7 +106,11 @@ class _MonitoringChartCardState extends State<MonitoringChartCard> {
                   outletSensor != null
                       ? 'In: ${inletSensor?.currentValue} • Out: ${outletSensor.currentValue}'
                       : 'In: ${inletSensor?.currentValue} ${inletSensor?.unit}',
-                  style: const TextStyle(fontSize: 10, fontWeight: FontWeight.bold, color: AppColors.navyBlue),
+                  style: const TextStyle(
+                    fontSize: 10,
+                    fontWeight: FontWeight.bold,
+                    color: AppColors.navyBlue,
+                  ),
                 ),
               ),
             ],
@@ -151,206 +146,133 @@ class _MonitoringChartCardState extends State<MonitoringChartCard> {
             ),
           ),
 
-          const SizedBox(height: 10),
+          const SizedBox(height: 12),
 
-          // Time Range Filter Row & Legend
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              // Legend
-              Row(
-                children: [
-                  _buildLegendIndicator('Inlet (Air Baku)', AppColors.rawWater),
-                  if (outletSensor != null) ...[
-                    const SizedBox(width: 12),
-                    _buildLegendIndicator('Outlet (Air Olahan)', AppColors.techBlue),
-                  ],
-                ],
-              ),
-              // Time Filter Chips
-              Row(
-                children: _ranges.map((rng) {
-                  final isSel = _selectedRange == rng;
-                  return InkWell(
-                    onTap: () => setState(() => _selectedRange = rng),
-                    borderRadius: BorderRadius.circular(6),
-                    child: Container(
-                      margin: const EdgeInsets.only(left: 4),
-                      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                      decoration: BoxDecoration(
-                        color: isSel ? AppColors.navyBlue : AppColors.background,
-                        borderRadius: BorderRadius.circular(6),
-                      ),
-                      child: Text(
-                        rng,
-                        style: TextStyle(
-                          fontSize: 9,
-                          fontWeight: FontWeight.bold,
-                          color: isSel ? Colors.white : AppColors.textMuted,
-                        ),
-                      ),
-                    ),
-                  );
-                }).toList(),
-              ),
-            ],
-          ),
-
-          const SizedBox(height: 16),
-
-          // The Interactive Line Chart
-          SizedBox(
-            height: 180,
-            child: _buildChart(inReadings, outReadings, inletSensor?.unit ?? ''),
-          ),
+          // Gauge Display Section
+          _buildGaugeSection(inletSensor, outletSensor),
         ],
       ),
     );
   }
 
-  Widget _buildLegendIndicator(String label, Color color) {
+  Widget _buildGaugeSection(
+    SensorModel? inletSensor,
+    SensorModel? outletSensor,
+  ) {
+    if (inletSensor == null) {
+      return const SizedBox(
+        height: 130,
+        child: Center(
+          child: Text(
+            'Data sensor tidak tersedia.',
+            style: TextStyle(fontSize: 11, color: AppColors.textMuted),
+          ),
+        ),
+      );
+    }
+
+    if (outletSensor == null) {
+      return _buildGaugeTile(
+        label: 'Inlet (Air Baku)',
+        sensor: inletSensor,
+        isSingle: true,
+      );
+    }
+
     return Row(
-      mainAxisSize: MainAxisSize.min,
       children: [
-        Container(width: 10, height: 3, decoration: BoxDecoration(color: color, borderRadius: BorderRadius.circular(2))),
-        const SizedBox(width: 4),
-        Text(label, style: const TextStyle(fontSize: 10, color: AppColors.textSecondary)),
+        Expanded(
+          child: _buildGaugeTile(
+            label: 'Inlet (Air Baku)',
+            sensor: inletSensor,
+          ),
+        ),
+        const SizedBox(width: 10),
+        Expanded(
+          child: _buildGaugeTile(
+            label: 'Outlet (Air Olahan)',
+            sensor: outletSensor,
+          ),
+        ),
       ],
     );
   }
 
-  Widget _buildChart(
-    List<SensorReadingModel> inReadings,
-    List<SensorReadingModel> outReadings,
-    String unit,
-  ) {
-    if (inReadings.isEmpty) {
-      return const Center(child: Text('Data grafik tidak cukup.', style: TextStyle(fontSize: 11, color: AppColors.textMuted)));
-    }
+  Widget _buildGaugeTile({
+    required String label,
+    required SensorModel sensor,
+    bool isSingle = false,
+  }) {
+    final config = SensorGaugeConfig.forSensor(sensor);
+    final sensorColor = SensorGaugeConfig.colorForSensor(sensor.type);
+    final decimals = config.decimalDigits == 2 ? 1 : 0;
+    final targetRange =
+        '${config.targetMin.toStringAsFixed(decimals)}–${config.targetMax.toStringAsFixed(decimals)} ${sensor.unit}';
 
-    final inSpots = <FlSpot>[];
-    for (int i = 0; i < inReadings.length; i++) {
-      inSpots.add(FlSpot(i.toDouble(), inReadings[i].value));
-    }
-
-    final outSpots = <FlSpot>[];
-    for (int i = 0; i < outReadings.length; i++) {
-      outSpots.add(FlSpot(i.toDouble(), outReadings[i].value));
-    }
-
-    final allValues = [...inSpots.map((s) => s.y), ...outSpots.map((s) => s.y)];
-    final minY = (allValues.reduce((a, b) => a < b ? a : b) * 0.85).clamp(0.0, double.infinity);
-    final maxY = allValues.reduce((a, b) => a > b ? a : b) * 1.15;
-
-    final lineBars = <LineChartBarData>[
-      // Inlet line
-      LineChartBarData(
-        spots: inSpots,
-        isCurved: true,
-        curveSmoothness: 0.3,
-        color: AppColors.rawWater,
-        barWidth: 2.2,
-        isStrokeCapRound: true,
-        dotData: const FlDotData(show: false),
-        belowBarData: BarAreaData(
-          show: true,
-          color: AppColors.rawWater.withValues(alpha: 0.08),
-        ),
+    return Container(
+      padding: const EdgeInsets.fromLTRB(10, 10, 10, 10),
+      decoration: BoxDecoration(
+        color: AppColors.background,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: AppColors.borderLight),
       ),
-      // Outlet line
-      if (outSpots.isNotEmpty)
-        LineChartBarData(
-          spots: outSpots,
-          isCurved: true,
-          curveSmoothness: 0.3,
-          color: AppColors.techBlue,
-          barWidth: 2.2,
-          isStrokeCapRound: true,
-          dotData: const FlDotData(show: false),
-          belowBarData: BarAreaData(
-            show: true,
-            color: AppColors.techBlue.withValues(alpha: 0.08),
-          ),
-        ),
-    ];
-
-    return LineChart(
-      LineChartData(
-        gridData: FlGridData(
-          show: true,
-          drawVerticalLine: false,
-          getDrawingHorizontalLine: (value) => FlLine(
-            color: Colors.black.withValues(alpha: 0.05),
-            strokeWidth: 1,
-          ),
-        ),
-        titlesData: FlTitlesData(
-          show: true,
-          rightTitles: const AxisTitles(sideTitles: SideTitles(showTitles: false)),
-          topTitles: const AxisTitles(sideTitles: SideTitles(showTitles: false)),
-          leftTitles: AxisTitles(
-            sideTitles: SideTitles(
-              showTitles: true,
-              reservedSize: 34,
-              getTitlesWidget: (value, meta) {
-                return Text(
-                  value.toStringAsFixed(0),
-                  style: const TextStyle(fontSize: 9, color: AppColors.textMuted),
-                  textAlign: TextAlign.right,
-                );
-              },
-            ),
-          ),
-          bottomTitles: AxisTitles(
-            sideTitles: SideTitles(
-              showTitles: true,
-              reservedSize: 22,
-              interval: (inReadings.length / 3).clamp(1.0, 15.0),
-              getTitlesWidget: (value, meta) {
-                final idx = value.toInt();
-                if (idx >= 0 && idx < inReadings.length) {
-                  return Padding(
-                    padding: const EdgeInsets.only(top: 4.0),
-                    child: Text(
-                      DateFormatter.formatChartTime(inReadings[idx].timestamp),
-                      style: const TextStyle(fontSize: 9, color: AppColors.textMuted),
-                    ),
-                  );
-                }
-                return const SizedBox.shrink();
-              },
-            ),
-          ),
-        ),
-        borderData: FlBorderData(
-          show: true,
-          border: const Border(
-            bottom: BorderSide(color: Colors.black12, width: 1),
-            left: BorderSide(color: Colors.black12, width: 1),
-          ),
-        ),
-        minX: 0,
-        maxX: (inReadings.length - 1).toDouble(),
-        minY: minY,
-        maxY: maxY == minY ? minY + 2 : maxY,
-        lineTouchData: LineTouchData(
-          touchTooltipData: LineTouchTooltipData(
-            getTooltipItems: (touchedSpots) {
-              return touchedSpots.map((spot) {
-                final isOutlet = spot.barIndex == 1;
-                return LineTooltipItem(
-                  '${isOutlet ? "Outlet: " : "Inlet: "}${spot.y.toStringAsFixed(1)} $unit',
-                  TextStyle(
-                    color: isOutlet ? Colors.lightBlueAccent : Colors.orangeAccent,
-                    fontSize: 10,
-                    fontWeight: FontWeight.bold,
+      child: Column(
+        children: [
+          Row(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              Container(
+                width: 8,
+                height: 8,
+                decoration: BoxDecoration(
+                  color: sensorColor,
+                  shape: BoxShape.circle,
+                ),
+              ),
+              const SizedBox(width: 5),
+              Flexible(
+                child: Text(
+                  label,
+                  style: const TextStyle(
+                    fontSize: 11,
+                    fontWeight: FontWeight.w700,
+                    color: AppColors.navyBlue,
                   ),
-                );
-              }).toList();
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 8),
+          LayoutBuilder(
+            builder: (context, constraints) {
+              final maxGaugeWidth = isSingle ? 210.0 : 185.0;
+              final gaugeWidth = constraints.maxWidth.clamp(110.0, maxGaugeWidth);
+              final gaugeHeight = gaugeWidth * 0.65;
+
+              return Center(
+                child: SensorRadialArcGauge.fromSensor(
+                  sensor: sensor,
+                  customArcColor: sensorColor,
+                  width: gaugeWidth,
+                  height: gaugeHeight,
+                ),
+              );
             },
           ),
-        ),
-        lineBarsData: lineBars,
+          const SizedBox(height: 6),
+          Text(
+            'Target: $targetRange',
+            style: const TextStyle(
+              fontSize: 10,
+              fontWeight: FontWeight.w600,
+              color: AppColors.textSecondary,
+            ),
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+          ),
+        ],
       ),
     );
   }
