@@ -35,7 +35,7 @@ class AppColors {
   static const Color statusOfflineBorder = Color(0xFFCBD5E1);
 
   // Water Treatment Flow Colors
-  static const Color rawWater = Color(0xFF9A7B56); // River water (sediment/muddy)
+  static const Color rawWater = Color(0xFF0F766E); // Raw/untreated water (Deep Teal)
   static const Color filteredWater = Color(0xFF38BDF8); // Clean filtered water
   static const Color uvPurple = Color(0xFF8B5CF6); // UV Disinfection
   static const Color cleanWater = Color(0xFF0284C7); // Treated pure water
