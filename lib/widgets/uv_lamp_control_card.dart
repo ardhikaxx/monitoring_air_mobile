@@ -52,7 +52,7 @@ class UvLampControlCard extends StatelessWidget {
               ),
             ),
             child: Icon(
-              isOn ? Icons.lightbulb_rounded : Icons.lightbulb_outline_rounded,
+              Icons.flare_rounded,
               color: activeIconColor,
               size: 18,
             ),
