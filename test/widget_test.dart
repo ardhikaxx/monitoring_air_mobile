@@ -1,5 +1,4 @@
 import 'package:flutter_test/flutter_test.dart';
-import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 import 'package:monitoring_air_mobile/main.dart';
@@ -43,6 +42,7 @@ void main() {
     expect(find.byType(DashboardScreen), findsOneWidget);
     expect(find.text('AquaMonitor'), findsOneWidget);
     expect(find.text('Dashboard Monitoring'), findsOneWidget);
+    expect(find.text('AquaMonitor • IoT Water Treatment System'), findsNothing);
     expect(find.text('Auto-Sync'), findsNothing);
     expect(find.text('Paused'), findsNothing);
     expect(find.byType(StatisticsCard), findsNothing);
@@ -231,7 +231,7 @@ void main() {
     expect(
       find.descendant(
         of: find.byType(PumpControlCard),
-        matching: find.byIcon(LucideIcons.fan),
+        matching: find.byIcon(Icons.heat_pump_rounded),
       ),
       findsNWidgets(2),
     );
@@ -333,6 +333,13 @@ void main() {
     expect(
       find.descendant(
         of: find.byType(UvLampControlCard),
+        matching: find.byIcon(Icons.flare_rounded),
+      ),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(
+        of: find.byType(UvLampControlCard),
         matching: find.text('Aktif • ON'),
       ),
       findsOneWidget,
@@ -356,6 +363,13 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(provider.isUvLampOn, isFalse);
+    expect(
+      find.descendant(
+        of: find.byType(UvLampControlCard),
+        matching: find.byIcon(Icons.flare_rounded),
+      ),
+      findsOneWidget,
+    );
     expect(
       find.descendant(
         of: find.byType(UvLampControlCard),
