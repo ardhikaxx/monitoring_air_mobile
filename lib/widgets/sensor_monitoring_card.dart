@@ -3,12 +3,10 @@ import '../core/constants/app_colors.dart';
 import '../models/sensor_model.dart';
 import '../models/sensor_reading_model.dart';
 import 'sensor_detail_bottom_sheet.dart';
-import 'sensor_gauge.dart';
-import 'sensor_mini_chart.dart';
 import 'sensor_radial_arc_gauge.dart';
 import 'sensor_status_badge.dart';
 
-class SensorMonitoringCard extends StatefulWidget {
+class SensorMonitoringCard extends StatelessWidget {
   final SensorModel sensor;
   final double? inletComparisonValue; // for outlet sensors comparison
 
@@ -19,41 +17,26 @@ class SensorMonitoringCard extends StatefulWidget {
   });
 
   @override
-  State<SensorMonitoringCard> createState() => _SensorMonitoringCardState();
-}
-
-class _SensorMonitoringCardState extends State<SensorMonitoringCard> {
-  // Default to gauge view (matching image.png)
-  bool _showGauge = true;
-
-  @override
   Widget build(BuildContext context) {
-    final sensor = widget.sensor;
-    final isPh = sensor.type == SensorType.phInlet || sensor.type == SensorType.phOutlet;
     final isOutlet = sensor.location == SensorLocation.outlet;
+    final accentColor = SensorGaugeConfig.colorForSensor(sensor.type);
 
     IconData sensorIcon;
-    Color accentColor;
-
     switch (sensor.type) {
       case SensorType.turbidityInlet:
       case SensorType.turbidityOutlet:
         sensorIcon = Icons.opacity_rounded;
-        accentColor = isOutlet ? AppColors.techBlue : AppColors.rawWater;
         break;
       case SensorType.phInlet:
       case SensorType.phOutlet:
         sensorIcon = Icons.science_outlined;
-        accentColor = const Color(0xFF1677C8);
         break;
       case SensorType.flowRateInlet:
         sensorIcon = Icons.speed_rounded;
-        accentColor = AppColors.accentCyan;
         break;
       case SensorType.temperatureInlet:
       case SensorType.temperatureOutlet:
         sensorIcon = Icons.thermostat_rounded;
-        accentColor = const Color(0xFFF97316);
         break;
     }
 
@@ -133,135 +116,73 @@ class _SensorMonitoringCardState extends State<SensorMonitoringCard> {
 
           const SizedBox(height: 10),
 
-          // 2. View Switcher Strip (Gauge Speedometer vs Tren 24j)
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              // Target or Comparison Indicator
-              if (isOutlet && widget.inletComparisonValue != null && sensor.status != SensorStatus.offline)
-                _buildComparisonTag(sensor, widget.inletComparisonValue!)
-              else
-                Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
-                  decoration: BoxDecoration(
-                    color: AppColors.background,
-                    borderRadius: BorderRadius.circular(6),
-                    border: Border.all(color: AppColors.borderLight, width: 0.8),
-                  ),
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Container(
-                        width: 6,
-                        height: 6,
-                        decoration: const BoxDecoration(
-                          color: Color(0xFF8BD3C7),
-                          shape: BoxShape.circle,
-                        ),
-                      ),
-                      const SizedBox(width: 5),
-                      Text(
-                        'Target: ${sensor.minThreshold.toStringAsFixed(0)}–${sensor.maxThreshold.toStringAsFixed(0)} ${sensor.unit}',
-                        style: const TextStyle(
-                          fontSize: 10,
-                          fontWeight: FontWeight.w600,
-                          color: AppColors.textSecondary,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-
-              // Segmented Switch [Gauge | Tren]
-              Container(
-                height: 26,
-                padding: const EdgeInsets.all(2),
-                decoration: BoxDecoration(
-                  color: AppColors.background,
-                  borderRadius: BorderRadius.circular(14),
-                  border: Border.all(color: AppColors.borderLight),
-                ),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    _buildSegmentButton(
-                      label: 'Gauge',
-                      icon: Icons.speed_rounded,
-                      isActive: _showGauge,
-                      onTap: () {
-                        if (!_showGauge) setState(() => _showGauge = true);
-                      },
-                    ),
-                    _buildSegmentButton(
-                      label: 'Tren',
-                      icon: Icons.show_chart_rounded,
-                      isActive: !_showGauge,
-                      onTap: () {
-                        if (_showGauge) setState(() => _showGauge = false);
-                      },
-                    ),
-                  ],
-                ),
+          // 2. Target or Comparison Indicator
+          if (isOutlet && inletComparisonValue != null && sensor.status != SensorStatus.offline)
+            _buildComparisonTag(sensor, inletComparisonValue!)
+          else
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
+              decoration: BoxDecoration(
+                color: AppColors.background,
+                borderRadius: BorderRadius.circular(6),
+                border: Border.all(color: AppColors.borderLight, width: 0.8),
               ),
-            ],
-          ),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Container(
+                    width: 6,
+                    height: 6,
+                    decoration: const BoxDecoration(
+                      color: Color(0xFF8BD3C7),
+                      shape: BoxShape.circle,
+                    ),
+                  ),
+                  const SizedBox(width: 5),
+                  Text(
+                    'Target: ${sensor.minThreshold.toStringAsFixed(0)}–${sensor.maxThreshold.toStringAsFixed(0)} ${sensor.unit}',
+                    style: const TextStyle(
+                      fontSize: 10,
+                      fontWeight: FontWeight.w600,
+                      color: AppColors.textSecondary,
+                    ),
+                  ),
+                ],
+              ),
+            ),
 
           const SizedBox(height: 12),
 
-          // 3. Main Graphic Visual: Radial Arc Gauge or Trend Chart
-          if (_showGauge) ...[
-            // Radial Arc Gauge (Matching image.png)
-            Center(
-              child: SensorRadialArcGauge.fromSensor(
-                sensor: sensor,
-                customArcColor: accentColor,
-                width: 230,
-                height: 140,
+          // 3. Main Graphic Visual: Radial Arc Gauge Only
+          Center(
+            child: SensorRadialArcGauge.fromSensor(
+              sensor: sensor,
+              customArcColor: accentColor,
+              width: 230,
+              height: 140,
+            ),
+          ),
+          const SizedBox(height: 6),
+          // Quick 24h Summary Strip
+          if (sensor.status != SensorStatus.offline)
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+              decoration: BoxDecoration(
+                color: AppColors.background,
+                borderRadius: BorderRadius.circular(8),
+                border: Border.all(color: AppColors.borderLight, width: 0.8),
+              ),
+              child: Row(
+                mainAxisAlignment: MainAxisAlignment.spaceAround,
+                children: [
+                  _buildStatSnippet('Min', sensor.minValue, sensor.unit),
+                  Container(width: 1, height: 12, color: AppColors.borderLight),
+                  _buildStatSnippet('Avg', sensor.avgValue, sensor.unit),
+                  Container(width: 1, height: 12, color: AppColors.borderLight),
+                  _buildStatSnippet('Max', sensor.maxValue, sensor.unit),
+                ],
               ),
             ),
-            const SizedBox(height: 6),
-            // Quick 24h Summary Strip
-            if (sensor.status != SensorStatus.offline)
-              Container(
-                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
-                decoration: BoxDecoration(
-                  color: AppColors.background,
-                  borderRadius: BorderRadius.circular(8),
-                  border: Border.all(color: AppColors.borderLight, width: 0.8),
-                ),
-                child: Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceAround,
-                  children: [
-                    _buildStatSnippet('Min', sensor.minValue, sensor.unit),
-                    Container(width: 1, height: 12, color: AppColors.borderLight),
-                    _buildStatSnippet('Avg', sensor.avgValue, sensor.unit),
-                    Container(width: 1, height: 12, color: AppColors.borderLight),
-                    _buildStatSnippet('Max', sensor.maxValue, sensor.unit),
-                  ],
-                ),
-              ),
-          ] else ...[
-            // Trend Line Chart View
-            if (sensor.status != SensorStatus.offline) ...[
-              SensorMiniChart(
-                readings: sensor.readings,
-                lineColor: accentColor,
-                unit: sensor.unit,
-                minValue: sensor.minValue,
-                maxValue: sensor.maxValue,
-                avgValue: sensor.avgValue,
-                height: 70,
-              ),
-              if (isPh) ...[
-                const SizedBox(height: 8),
-                SensorPhGauge(
-                  currentPh: sensor.currentValue,
-                  minNormal: sensor.minThreshold,
-                  maxNormal: sensor.maxThreshold,
-                ),
-              ],
-            ],
-          ],
 
           const SizedBox(height: 10),
           const Divider(height: 1),
@@ -306,45 +227,6 @@ class _SensorMonitoringCardState extends State<SensorMonitoringCard> {
             ],
           ),
         ],
-      ),
-    );
-  }
-
-  Widget _buildSegmentButton({
-    required String label,
-    required IconData icon,
-    required bool isActive,
-    required VoidCallback onTap,
-  }) {
-    return GestureDetector(
-      onTap: onTap,
-      behavior: HitTestBehavior.opaque,
-      child: AnimatedContainer(
-        duration: const Duration(milliseconds: 180),
-        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-        decoration: BoxDecoration(
-          color: isActive ? AppColors.navyBlue : Colors.transparent,
-          borderRadius: BorderRadius.circular(12),
-        ),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Icon(
-              icon,
-              size: 11,
-              color: isActive ? Colors.white : AppColors.textSecondary,
-            ),
-            const SizedBox(width: 3),
-            Text(
-              label,
-              style: TextStyle(
-                fontSize: 10,
-                fontWeight: isActive ? FontWeight.bold : FontWeight.w500,
-                color: isActive ? Colors.white : AppColors.textSecondary,
-              ),
-            ),
-          ],
-        ),
       ),
     );
   }
