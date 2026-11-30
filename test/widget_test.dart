@@ -1,4 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:lucide_icons_flutter/lucide_icons.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 import 'package:monitoring_air_mobile/main.dart';
 import 'package:monitoring_air_mobile/models/sensor_model.dart';
@@ -11,7 +13,15 @@ import 'package:monitoring_air_mobile/screens/dashboard_screen.dart';
 import 'package:monitoring_air_mobile/screens/inlet_monitoring_screen.dart';
 import 'package:monitoring_air_mobile/screens/outlet_monitoring_screen.dart';
 import 'package:monitoring_air_mobile/screens/main_navigation_shell.dart';
+import 'package:monitoring_air_mobile/core/constants/app_colors.dart';
 import 'package:monitoring_air_mobile/widgets/floating_pill_nav_bar.dart';
+import 'package:monitoring_air_mobile/widgets/monitoring_chart_card.dart';
+import 'package:monitoring_air_mobile/widgets/pump_control_card.dart';
+import 'package:monitoring_air_mobile/widgets/sensor_group_gauge_card.dart';
+import 'package:monitoring_air_mobile/widgets/sensor_mini_chart.dart';
+import 'package:monitoring_air_mobile/widgets/sensor_radial_arc_gauge.dart';
+import 'package:monitoring_air_mobile/widgets/statistics_card.dart';
+import 'package:monitoring_air_mobile/widgets/uv_lamp_control_card.dart';
 
 void main() {
   testWidgets('AquaMonitorApp navigation shell and floating pill smoke test', (WidgetTester tester) async {
@@ -33,21 +43,115 @@ void main() {
     expect(find.byType(DashboardScreen), findsOneWidget);
     expect(find.text('AquaMonitor'), findsOneWidget);
     expect(find.text('Dashboard Monitoring'), findsOneWidget);
-    expect(find.text('Total Sensor'), findsOneWidget);
+    expect(find.text('Auto-Sync'), findsNothing);
+    expect(find.text('Paused'), findsNothing);
+    expect(find.byType(StatisticsCard), findsNothing);
+    expect(find.text('Total Sensor'), findsNothing);
 
     // Tap 'Inlet' tab on floating pill
     await tester.tap(find.text('Inlet'));
     await tester.pump(const Duration(milliseconds: 300));
 
     expect(find.byType(InletMonitoringScreen), findsOneWidget);
-    expect(find.text('Jalur Inlet (Air Sungai Masuk)'), findsOneWidget);
+    expect(find.text('Jalur Inlet (Air Baku)'), findsOneWidget);
+    expect(find.text('Air baku sungai sebelum proses filtrasi multimedia'), findsNothing);
 
     // Tap 'Outlet' tab on floating pill
     await tester.tap(find.text('Outlet'));
     await tester.pump(const Duration(milliseconds: 300));
 
     expect(find.byType(OutletMonitoringScreen), findsOneWidget);
-    expect(find.text('Jalur Outlet (Air Hasil Filtrasi)'), findsOneWidget);
+    expect(find.text('Jalur Outlet (Air Hasil)'), findsOneWidget);
+    expect(find.text('Hasil penyaringan multimedia & disinfeksi UV'), findsNothing);
+
+    provider.dispose();
+  });
+
+  testWidgets('Inlet and Outlet monitoring screens display only gauge charts without trend charts', (WidgetTester tester) async {
+    final provider = SensorSimulationProvider();
+
+    await tester.pumpWidget(
+      ChangeNotifierProvider.value(
+        value: provider,
+        child: const AquaMonitorApp(),
+      ),
+    );
+    await tester.pump(const Duration(milliseconds: 100));
+
+    // Dashboard does not display MonitoringChartCard
+    expect(
+      find.descendant(
+        of: find.byType(DashboardScreen),
+        matching: find.byType(MonitoringChartCard),
+      ),
+      findsNothing,
+    );
+
+    // Navigate to Inlet Monitoring screen
+    await tester.tap(find.text('Inlet'));
+    await tester.pump(const Duration(milliseconds: 300));
+
+    expect(
+      find.descendant(
+        of: find.byType(InletMonitoringScreen),
+        matching: find.byType(SensorRadialArcGauge),
+      ),
+      findsNWidgets(4),
+    );
+    expect(
+      find.descendant(
+        of: find.byType(InletMonitoringScreen),
+        matching: find.byType(SensorMiniChart),
+      ),
+      findsNothing,
+    );
+    expect(
+      find.descendant(
+        of: find.byType(InletMonitoringScreen),
+        matching: find.text('Tren'),
+      ),
+      findsNothing,
+    );
+    expect(
+      find.descendant(
+        of: find.byType(InletMonitoringScreen),
+        matching: find.text('Gauge'),
+      ),
+      findsNothing,
+    );
+
+    // Navigate to Outlet Monitoring screen
+    await tester.tap(find.text('Outlet'));
+    await tester.pump(const Duration(milliseconds: 300));
+
+    expect(
+      find.descendant(
+        of: find.byType(OutletMonitoringScreen),
+        matching: find.byType(SensorRadialArcGauge),
+      ),
+      findsNWidgets(3),
+    );
+    expect(
+      find.descendant(
+        of: find.byType(OutletMonitoringScreen),
+        matching: find.byType(SensorMiniChart),
+      ),
+      findsNothing,
+    );
+    expect(
+      find.descendant(
+        of: find.byType(OutletMonitoringScreen),
+        matching: find.text('Tren'),
+      ),
+      findsNothing,
+    );
+    expect(
+      find.descendant(
+        of: find.byType(OutletMonitoringScreen),
+        matching: find.text('Gauge'),
+      ),
+      findsNothing,
+    );
 
     provider.dispose();
   });
@@ -106,6 +210,266 @@ void main() {
     expect(result.latencyMs, greaterThan(0));
     expect(result.voltage, greaterThan(0.0));
     expect(result.status, TestStatus.passed);
+
+    provider.dispose();
+  });
+
+  testWidgets('Dashboard renders 2 side-by-side water pump control cards with working ON/OFF switches', (WidgetTester tester) async {
+    final provider = SensorSimulationProvider();
+
+    await tester.pumpWidget(
+      ChangeNotifierProvider.value(
+        value: provider,
+        child: const AquaMonitorApp(),
+      ),
+    );
+    await tester.pump(const Duration(milliseconds: 100));
+
+    expect(find.byType(PumpControlCard), findsNWidgets(2));
+    expect(find.text('Pompa Inlet'), findsOneWidget);
+    expect(find.text('Pompa Outlet'), findsOneWidget);
+    expect(
+      find.descendant(
+        of: find.byType(PumpControlCard),
+        matching: find.byIcon(LucideIcons.fan),
+      ),
+      findsNWidgets(2),
+    );
+    expect(
+      find.descendant(
+        of: find.byType(PumpControlCard),
+        matching: find.text('Aktif • ON'),
+      ),
+      findsNWidgets(2),
+    );
+
+    // Verify both cards sit side by side on the same row
+    final inletRect = tester.getRect(find.widgetWithText(PumpControlCard, 'Pompa Inlet'));
+    final outletRect = tester.getRect(find.widgetWithText(PumpControlCard, 'Pompa Outlet'));
+    expect(inletRect.top, closeTo(outletRect.top, 1.0));
+    expect(inletRect.right, lessThan(outletRect.left));
+
+    // Toggle Pompa Inlet OFF via its Switch
+    final inletSwitch = find.descendant(
+      of: find.widgetWithText(PumpControlCard, 'Pompa Inlet'),
+      matching: find.byType(Switch),
+    );
+    await tester.ensureVisible(inletSwitch);
+    await tester.tap(inletSwitch);
+    await tester.pumpAndSettle();
+
+    expect(provider.isInletPumpOn, isFalse);
+    expect(provider.isOutletPumpOn, isTrue);
+    expect(
+      find.descendant(
+        of: find.byType(PumpControlCard),
+        matching: find.text('Mati • OFF'),
+      ),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(
+        of: find.byType(PumpControlCard),
+        matching: find.text('Aktif • ON'),
+      ),
+      findsOneWidget,
+    );
+
+    // Toggle Pompa Outlet OFF via its Switch
+    final outletSwitch = find.descendant(
+      of: find.widgetWithText(PumpControlCard, 'Pompa Outlet'),
+      matching: find.byType(Switch),
+    );
+    await tester.ensureVisible(outletSwitch);
+    await tester.tap(outletSwitch);
+    await tester.pumpAndSettle();
+
+    expect(provider.isInletPumpOn, isFalse);
+    expect(provider.isOutletPumpOn, isFalse);
+    expect(
+      find.descendant(
+        of: find.byType(PumpControlCard),
+        matching: find.text('Mati • OFF'),
+      ),
+      findsNWidgets(2),
+    );
+
+    // Toggle Pompa Inlet back ON
+    await tester.tap(inletSwitch);
+    await tester.pumpAndSettle();
+
+    expect(provider.isInletPumpOn, isTrue);
+    expect(
+      find.descendant(
+        of: find.byType(PumpControlCard),
+        matching: find.text('Aktif • ON'),
+      ),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(
+        of: find.byType(PumpControlCard),
+        matching: find.text('Mati • OFF'),
+      ),
+      findsOneWidget,
+    );
+
+    provider.dispose();
+  });
+
+  testWidgets('Dashboard renders UV lamp control card below pump cards with working ON/OFF switch', (WidgetTester tester) async {
+    final provider = SensorSimulationProvider();
+
+    await tester.pumpWidget(
+      ChangeNotifierProvider.value(
+        value: provider,
+        child: const AquaMonitorApp(),
+      ),
+    );
+    await tester.pump(const Duration(milliseconds: 100));
+
+    expect(find.byType(UvLampControlCard), findsOneWidget);
+    expect(find.text('Lampu UV'), findsOneWidget);
+    expect(
+      find.descendant(
+        of: find.byType(UvLampControlCard),
+        matching: find.text('Aktif • ON'),
+      ),
+      findsOneWidget,
+    );
+
+    // Verify UV lamp card sits below both Pompa Inlet and Pompa Outlet cards
+    final inletRect = tester.getRect(find.widgetWithText(PumpControlCard, 'Pompa Inlet'));
+    final outletRect = tester.getRect(find.widgetWithText(PumpControlCard, 'Pompa Outlet'));
+    final uvRect = tester.getRect(find.byType(UvLampControlCard));
+
+    expect(uvRect.top, greaterThanOrEqualTo(inletRect.bottom));
+    expect(uvRect.top, greaterThanOrEqualTo(outletRect.bottom));
+
+    // Toggle Lampu UV OFF via its Switch
+    final uvSwitch = find.descendant(
+      of: find.byType(UvLampControlCard),
+      matching: find.byType(Switch),
+    );
+    await tester.ensureVisible(uvSwitch);
+    await tester.tap(uvSwitch);
+    await tester.pumpAndSettle();
+
+    expect(provider.isUvLampOn, isFalse);
+    expect(
+      find.descendant(
+        of: find.byType(UvLampControlCard),
+        matching: find.text('Mati • OFF'),
+      ),
+      findsOneWidget,
+    );
+    expect(provider.activities.first.title, 'Lampu UV Nonaktif');
+
+    // Toggle Lampu UV back ON via its Switch
+    await tester.tap(uvSwitch);
+    await tester.pumpAndSettle();
+
+    expect(provider.isUvLampOn, isTrue);
+    expect(
+      find.descendant(
+        of: find.byType(UvLampControlCard),
+        matching: find.text('Aktif • ON'),
+      ),
+      findsOneWidget,
+    );
+    expect(provider.activities.first.title, 'Lampu UV Aktif');
+
+    // Verify resetSimulation restores UV lamp to ON
+    provider.setUvLamp(false);
+    expect(provider.isUvLampOn, isFalse);
+    provider.resetSimulation();
+    expect(provider.isUvLampOn, isTrue);
+
+    provider.dispose();
+  });
+
+  testWidgets('Dashboard Sensor Inlet and Sensor Outlet display numeric sensor values without gauges', (WidgetTester tester) async {
+    final provider = SensorSimulationProvider();
+
+    await tester.pumpWidget(
+      ChangeNotifierProvider.value(
+        value: provider,
+        child: const AquaMonitorApp(),
+      ),
+    );
+    await tester.pump(const Duration(milliseconds: 100));
+
+    final inletCard = find.widgetWithText(SensorGroupGaugeCard, 'Sensor Inlet');
+    final outletCard = find.widgetWithText(SensorGroupGaugeCard, 'Sensor Outlet');
+    expect(inletCard, findsOneWidget);
+    expect(outletCard, findsOneWidget);
+
+    // Verify Sensor Inlet sits below UV lamp card and Sensor Outlet sits below Sensor Inlet
+    final uvRect = tester.getRect(find.byType(UvLampControlCard));
+    final inletRect = tester.getRect(inletCard);
+    final outletRect = tester.getRect(outletCard);
+    expect(inletRect.top, greaterThanOrEqualTo(uvRect.bottom));
+    expect(outletRect.top, greaterThanOrEqualTo(inletRect.bottom));
+    expect(outletRect.width, closeTo(inletRect.width, 1.0));
+
+    // Verify neither card displays any gauge widget
+    expect(
+      find.descendant(of: inletCard, matching: find.byType(SensorRadialArcGauge)),
+      findsNothing,
+    );
+    expect(
+      find.descendant(of: outletCard, matching: find.byType(SensorRadialArcGauge)),
+      findsNothing,
+    );
+
+    // Verify numeric values, labels, colors, font size, and top-left/bottom-right alignment
+    final inletTurbLabel = find.descendant(of: inletCard, matching: find.text('Kekeruhan'));
+    final inletTurbVal = find.descendant(of: inletCard, matching: find.text('85.0'));
+    expect(inletTurbLabel, findsOneWidget);
+    final inletTurbText = tester.widget<Text>(inletTurbVal);
+    expect(inletTurbText.style?.color, AppColors.rawWater);
+    expect(AppColors.rawWater, const Color(0xFF0F766E));
+    expect(inletTurbText.style?.fontSize, greaterThanOrEqualTo(22.0));
+    expect(
+      tester.getRect(inletTurbVal).top,
+      greaterThan(tester.getRect(inletTurbLabel).bottom),
+    );
+    expect(
+      tester.getRect(inletTurbVal).right,
+      greaterThan(tester.getRect(inletTurbLabel).left),
+    );
+    expect(find.descendant(of: inletCard, matching: find.text('Derajat pH')), findsOneWidget);
+    expect(
+      tester.widget<Text>(find.descendant(of: inletCard, matching: find.text('6.30'))).style?.color,
+      AppColors.statusNormal,
+    );
+    expect(find.descendant(of: inletCard, matching: find.text('Debit Air')), findsOneWidget);
+    expect(
+      tester.widget<Text>(find.descendant(of: inletCard, matching: find.text('20'))).style?.color,
+      AppColors.accentCyan,
+    );
+    expect(find.descendant(of: inletCard, matching: find.text('Suhu Air')), findsOneWidget);
+    expect(
+      tester.widget<Text>(find.descendant(of: inletCard, matching: find.text('27.0'))).style?.color,
+      const Color(0xFFF97316),
+    );
+
+    // Verify numeric values, labels, and colors in Sensor Outlet
+    expect(find.descendant(of: outletCard, matching: find.text('Kekeruhan')), findsOneWidget);
+    expect(
+      tester.widget<Text>(find.descendant(of: outletCard, matching: find.text('3.0'))).style?.color,
+      AppColors.techBlue,
+    );
+    expect(find.descendant(of: outletCard, matching: find.text('Derajat pH')), findsOneWidget);
+    expect(
+      tester.widget<Text>(find.descendant(of: outletCard, matching: find.text('7.00'))).style?.color,
+      AppColors.statusNormal,
+    );
+    expect(find.descendant(of: outletCard, matching: find.text('Suhu Air')), findsOneWidget);
+    expect(
+      tester.widget<Text>(find.descendant(of: outletCard, matching: find.text('28.0'))).style?.color,
+      const Color(0xFFF97316),
+    );
 
     provider.dispose();
   });
