@@ -1,4 +1,3 @@
-import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:material_ui/material_ui.dart';
 import '../core/constants/app_colors.dart';
 
@@ -18,7 +17,7 @@ class PumpControlCard extends StatelessWidget {
     required this.isOn,
     required this.accentColor,
     required this.onChanged,
-    this.icon = LucideIcons.fan,
+    this.icon = Icons.heat_pump_rounded,
   });
 
   @override
