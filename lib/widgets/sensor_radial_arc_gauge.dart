@@ -72,6 +72,41 @@ class SensorGaugeConfig {
         );
     }
   }
+
+  /// Canonical accent color for each sensor parameter type.
+  static Color colorForSensor(SensorType type) {
+    switch (type) {
+      case SensorType.turbidityInlet:
+        return AppColors.rawWater;
+      case SensorType.turbidityOutlet:
+        return AppColors.techBlue;
+      case SensorType.phInlet:
+      case SensorType.phOutlet:
+        return AppColors.statusNormal;
+      case SensorType.flowRateInlet:
+        return AppColors.accentCyan;
+      case SensorType.temperatureInlet:
+      case SensorType.temperatureOutlet:
+        return const Color(0xFFF97316);
+    }
+  }
+
+  /// Short human-readable parameter label for compact gauge tiles.
+  static String shortLabelForSensor(SensorType type) {
+    switch (type) {
+      case SensorType.turbidityInlet:
+      case SensorType.turbidityOutlet:
+        return 'Kekeruhan';
+      case SensorType.phInlet:
+      case SensorType.phOutlet:
+        return 'Derajat pH';
+      case SensorType.flowRateInlet:
+        return 'Debit Air';
+      case SensorType.temperatureInlet:
+      case SensorType.temperatureOutlet:
+        return 'Suhu Air';
+    }
+  }
 }
 
 class SensorRadialArcGauge extends StatelessWidget {
@@ -114,31 +149,7 @@ class SensorRadialArcGauge extends StatelessWidget {
     double height = 135,
   }) {
     final config = SensorGaugeConfig.forSensor(sensor);
-
-    Color color = customArcColor ?? AppColors.techBlue;
-    if (customArcColor == null) {
-      switch (sensor.type) {
-        case SensorType.turbidityInlet:
-          color = AppColors.rawWater;
-          break;
-        case SensorType.turbidityOutlet:
-          color = AppColors.techBlue;
-          break;
-        case SensorType.phInlet:
-          color = const Color(0xFF1677C8);
-          break;
-        case SensorType.phOutlet:
-          color = const Color(0xFF1677C8);
-          break;
-        case SensorType.flowRateInlet:
-          color = AppColors.accentCyan;
-          break;
-        case SensorType.temperatureInlet:
-        case SensorType.temperatureOutlet:
-          color = const Color(0xFFF97316);
-          break;
-      }
-    }
+    final color = customArcColor ?? SensorGaugeConfig.colorForSensor(sensor.type);
 
     return SensorRadialArcGauge(
       key: key,
@@ -159,6 +170,7 @@ class SensorRadialArcGauge extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final clampedVal = value.clamp(min, max);
+    final scale = (width / 220.0).clamp(0.38, 1.15);
 
     // Format min and max labels
     final minLabel = min % 1 == 0 ? min.toInt().toString() : min.toStringAsFixed(1);
@@ -188,35 +200,36 @@ class SensorRadialArcGauge extends StatelessWidget {
                   targetColor: targetColor,
                   trackColor: trackColor,
                   isOffline: isOffline,
+                  scale: scale,
                 ),
               );
             },
           ),
 
-          // Central Reading & Unit (matching image.png)
+          // Central Reading & Unit
           Positioned(
-            bottom: 24,
+            bottom: 24.0 * scale,
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
                 Text(
                   isOffline ? '--' : value.toStringAsFixed(decimalDigits),
-                  style: const TextStyle(
-                    fontSize: 32,
+                  style: TextStyle(
+                    fontSize: 32.0 * scale,
                     fontWeight: FontWeight.w800,
                     color: AppColors.navyBlue,
-                    letterSpacing: -0.6,
+                    letterSpacing: -0.6 * scale,
                     height: 1.0,
                   ),
                 ),
-                const SizedBox(height: 5),
+                SizedBox(height: 5.0 * scale),
                 Text(
                   unit.toUpperCase(),
-                  style: const TextStyle(
-                    fontSize: 12,
+                  style: TextStyle(
+                    fontSize: (12.0 * scale).clamp(7.5, 13.0),
                     fontWeight: FontWeight.w700,
                     color: AppColors.textSecondary,
-                    letterSpacing: 1.2,
+                    letterSpacing: 1.2 * scale,
                     height: 1.0,
                   ),
                 ),
@@ -226,12 +239,12 @@ class SensorRadialArcGauge extends StatelessWidget {
 
           // Left Bound Label (0)
           Positioned(
-            left: 20,
+            left: 20.0 * scale,
             bottom: 2,
             child: Text(
               minLabel,
-              style: const TextStyle(
-                fontSize: 11,
+              style: TextStyle(
+                fontSize: (11.0 * scale).clamp(8.0, 12.0),
                 fontWeight: FontWeight.w600,
                 color: AppColors.textMuted,
               ),
@@ -240,12 +253,12 @@ class SensorRadialArcGauge extends StatelessWidget {
 
           // Right Bound Label (14, 150, etc.)
           Positioned(
-            right: 20,
+            right: 20.0 * scale,
             bottom: 2,
             child: Text(
               maxLabel,
-              style: const TextStyle(
-                fontSize: 11,
+              style: TextStyle(
+                fontSize: (11.0 * scale).clamp(8.0, 12.0),
                 fontWeight: FontWeight.w600,
                 color: AppColors.textMuted,
               ),
@@ -267,6 +280,7 @@ class _RadialArcPainter extends CustomPainter {
   final Color targetColor;
   final Color trackColor;
   final bool isOffline;
+  final double scale;
 
   _RadialArcPainter({
     required this.value,
@@ -278,16 +292,22 @@ class _RadialArcPainter extends CustomPainter {
     required this.targetColor,
     required this.trackColor,
     required this.isOffline,
+    required this.scale,
   });
 
   @override
   void paint(Canvas canvas, Size size) {
-    const strokeWidth = 16.0;
+    final strokeWidth = 16.0 * scale;
+    final bottomBaseline = 24.0 * scale;
+    final arcPad = 24.0 * scale;
 
     // The center of the semicircle arc (bottom baseline where ends rest)
-    final center = Offset(size.width / 2, size.height - 24);
+    final center = Offset(size.width / 2, size.height - bottomBaseline);
     // Radius accounts for strokeWidth and horizontal bounds padding
-    final radius = (size.width / 2) - 24;
+    final radius = math.min(
+      (size.width / 2) - arcPad,
+      size.height - bottomBaseline - (strokeWidth / 2) - (4.0 * scale),
+    );
 
     final arcRect = Rect.fromCircle(center: center, radius: radius);
 
@@ -347,6 +367,7 @@ class _RadialArcPainter extends CustomPainter {
         oldDelegate.targetMin != targetMin ||
         oldDelegate.targetMax != targetMax ||
         oldDelegate.arcColor != arcColor ||
-        oldDelegate.isOffline != isOffline;
+        oldDelegate.isOffline != isOffline ||
+        oldDelegate.scale != scale;
   }
 }
