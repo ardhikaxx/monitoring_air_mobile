@@ -73,26 +73,13 @@ class InletMonitoringScreen extends StatelessWidget {
                         ),
                         const SizedBox(width: 10),
                         const Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(
-                                'Jalur Inlet (Air Sungai Masuk)',
-                                style: TextStyle(
-                                  fontSize: 14,
-                                  fontWeight: FontWeight.bold,
-                                  color: AppColors.navyBlue,
-                                ),
-                              ),
-                              SizedBox(height: 1),
-                              Text(
-                                'Air baku sungai sebelum proses filtrasi multimedia',
-                                style: TextStyle(
-                                  fontSize: 11,
-                                  color: AppColors.textMuted,
-                                ),
-                              ),
-                            ],
+                          child: Text(
+                            'Jalur Inlet (Air Baku)',
+                            style: TextStyle(
+                              fontSize: 14,
+                              fontWeight: FontWeight.bold,
+                              color: AppColors.navyBlue,
+                            ),
                           ),
                         ),
                         Container(
@@ -123,9 +110,9 @@ class InletMonitoringScreen extends StatelessWidget {
                       children: [
                         _buildQuickMetric('Kekeruhan', '${turb.toStringAsFixed(1)} NTU', AppColors.rawWater),
                         _buildDivider(),
-                        _buildQuickMetric('Derajat pH', '${ph.toStringAsFixed(2)} pH', AppColors.techBlue),
+                        _buildQuickMetric('Derajat pH', '${ph.toStringAsFixed(2)} pH', AppColors.statusNormal),
                         _buildDivider(),
-                        _buildQuickMetric('Debit Air', '${flow.toStringAsFixed(0)} L/j', AppColors.navyBlue),
+                        _buildQuickMetric('Debit Air', '${flow.toStringAsFixed(0)} L/j', AppColors.accentCyan),
                         _buildDivider(),
                         _buildQuickMetric('Suhu Air', '${temp.toStringAsFixed(1)}°C', const Color(0xFFF97316)),
                       ],
