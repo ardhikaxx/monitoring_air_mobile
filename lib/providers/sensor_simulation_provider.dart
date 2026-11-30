@@ -20,6 +20,11 @@ class SensorSimulationProvider with ChangeNotifier {
 
   bool _isMonitoring = true;
   int _updateInterval = 4; // seconds (3 to 5s)
+  bool _isInletPumpOn = true;
+  bool _isOutletPumpOn = true;
+  bool _pumpStateDirty = false;
+  bool _isUvLampOn = true;
+  bool _uvLampStateDirty = false;
   Timer? _simulationTimer;
 
   // Stream/callback for important notification events (SnackBar)
@@ -42,6 +47,16 @@ class SensorSimulationProvider with ChangeNotifier {
 
   Future<void> _loadSavedSettings() async {
     _updateInterval = await StorageService.getUpdateInterval();
+    final savedInletPump = await StorageService.getPumpState(isInlet: true);
+    final savedOutletPump = await StorageService.getPumpState(isInlet: false);
+    final savedUvLamp = await StorageService.getUvLampState();
+    if (!_pumpStateDirty) {
+      _isInletPumpOn = savedInletPump;
+      _isOutletPumpOn = savedOutletPump;
+    }
+    if (!_uvLampStateDirty) {
+      _isUvLampOn = savedUvLamp;
+    }
     final thresholds = await StorageService.getCustomThresholds();
     updateSensorThreshold('SEN-IN-OUT-TURB', 0.0, thresholds['turbidityOutlet'] ?? 5.0);
     updateSensorThreshold('SEN-IN-OUT-PH', thresholds['phMin'] ?? 6.5, thresholds['phMax'] ?? 8.5);
@@ -57,6 +72,9 @@ class SensorSimulationProvider with ChangeNotifier {
   List<SensorTestResultModel> get testHistory => _testHistory;
   bool get isMonitoring => _isMonitoring;
   int get updateInterval => _updateInterval;
+  bool get isInletPumpOn => _isInletPumpOn;
+  bool get isOutletPumpOn => _isOutletPumpOn;
+  bool get isUvLampOn => _isUvLampOn;
   DemoScenario get currentScenario => _simulationService.activeScenario;
 
   List<SensorModel> get inletSensors =>
@@ -190,6 +208,59 @@ class SensorSimulationProvider with ChangeNotifier {
     _updateInterval = seconds;
     StorageService.saveUpdateInterval(seconds);
     _startTimer();
+    notifyListeners();
+  }
+
+  /// Updates the ON/OFF state of the inlet water pump.
+  void setInletPump(bool isOn) {
+    _setPumpState(isInlet: true, isOn: isOn);
+  }
+
+  /// Updates the ON/OFF state of the outlet water pump.
+  void setOutletPump(bool isOn) {
+    _setPumpState(isInlet: false, isOn: isOn);
+  }
+
+  void _setPumpState({required bool isInlet, required bool isOn}) {
+    final current = isInlet ? _isInletPumpOn : _isOutletPumpOn;
+    if (current == isOn) return;
+
+    _pumpStateDirty = true;
+    if (isInlet) {
+      _isInletPumpOn = isOn;
+    } else {
+      _isOutletPumpOn = isOn;
+    }
+
+    StorageService.savePumpState(isInlet: isInlet, isOn: isOn);
+
+    final pumpName = isInlet ? 'Pompa Inlet' : 'Pompa Outlet';
+    final statusLabel = isOn ? 'dinyalakan (ON)' : 'dimatikan (OFF)';
+    _addActivity(
+      title: '$pumpName ${isOn ? 'Aktif' : 'Nonaktif'}',
+      description: '$pumpName telah $statusLabel melalui kontrol dashboard.',
+      type: isOn ? ActivityType.success : ActivityType.warning,
+    );
+    _emitNotification('$pumpName $statusLabel.');
+    notifyListeners();
+  }
+
+  /// Updates the ON/OFF state of the UV disinfection lamp.
+  void setUvLamp(bool isOn) {
+    if (_isUvLampOn == isOn) return;
+
+    _uvLampStateDirty = true;
+    _isUvLampOn = isOn;
+
+    StorageService.saveUvLampState(isOn: isOn);
+
+    final statusLabel = isOn ? 'dinyalakan (ON)' : 'dimatikan (OFF)';
+    _addActivity(
+      title: 'Lampu UV ${isOn ? 'Aktif' : 'Nonaktif'}',
+      description: 'Lampu UV disinfeksi telah $statusLabel melalui kontrol dashboard.',
+      type: isOn ? ActivityType.success : ActivityType.warning,
+    );
+    _emitNotification('Lampu UV $statusLabel.');
     notifyListeners();
   }
 
@@ -391,6 +462,14 @@ class SensorSimulationProvider with ChangeNotifier {
     _initData();
     _simulationService.setScenario(DemoScenario.normal);
     _isMonitoring = true;
+    _isInletPumpOn = true;
+    _isOutletPumpOn = true;
+    _pumpStateDirty = true;
+    _isUvLampOn = true;
+    _uvLampStateDirty = true;
+    StorageService.savePumpState(isInlet: true, isOn: true);
+    StorageService.savePumpState(isInlet: false, isOn: true);
+    StorageService.saveUvLampState(isOn: true);
     _startTimer();
     _addActivity(
       title: 'Simulasi Direset',
