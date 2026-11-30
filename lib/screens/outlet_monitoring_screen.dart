@@ -78,26 +78,13 @@ class OutletMonitoringScreen extends StatelessWidget {
                         ),
                         const SizedBox(width: 10),
                         const Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(
-                                'Jalur Outlet (Air Hasil Filtrasi)',
-                                style: TextStyle(
-                                  fontSize: 14,
-                                  fontWeight: FontWeight.bold,
-                                  color: AppColors.navyBlue,
-                                ),
-                              ),
-                              SizedBox(height: 1),
-                              Text(
-                                'Hasil penyaringan multimedia & disinfeksi UV',
-                                style: TextStyle(
-                                  fontSize: 11,
-                                  color: AppColors.textMuted,
-                                ),
-                              ),
-                            ],
+                          child: Text(
+                            'Jalur Outlet (Air Hasil)',
+                            style: TextStyle(
+                              fontSize: 14,
+                              fontWeight: FontWeight.bold,
+                              color: AppColors.navyBlue,
+                            ),
                           ),
                         ),
                         Container(
