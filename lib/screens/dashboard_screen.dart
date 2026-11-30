@@ -97,19 +97,6 @@ class DashboardScreen extends StatelessWidget {
                 onTap: () => onNavigateToTab?.call(2),
               ),
 
-              const SizedBox(height: 16),
-              // Footer
-              const Center(
-                child: Text(
-                  'AquaMonitor • IoT Water Treatment System',
-                  textAlign: TextAlign.center,
-                  style: TextStyle(
-                    fontSize: 11,
-                    color: AppColors.textMuted,
-                  ),
-                ),
-              ),
-
               // Bottom padding for Floating Pill Bottom Nav
               const SizedBox(height: 85),
             ],
