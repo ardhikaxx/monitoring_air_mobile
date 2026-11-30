@@ -8,6 +8,9 @@ class StorageService {
   static const String _keyPhMaxThreshold = 'thresh_ph_max';
   static const String _keyFlowMinThreshold = 'thresh_flow_min';
   static const String _keyFlowMaxThreshold = 'thresh_flow_max';
+  static const String _keyInletPumpOn = 'pump_inlet_on';
+  static const String _keyOutletPumpOn = 'pump_outlet_on';
+  static const String _keyUvLampOn = 'uv_lamp_on';
 
   static Future<int> getUpdateInterval() async {
     final prefs = await SharedPreferences.getInstance();
@@ -53,6 +56,29 @@ class StorageService {
     await prefs.setDouble(_keyPhMaxThreshold, phMax);
     await prefs.setDouble(_keyFlowMinThreshold, flowMin);
     await prefs.setDouble(_keyFlowMaxThreshold, flowMax);
+  }
+
+  static Future<bool> getPumpState({required bool isInlet}) async {
+    final prefs = await SharedPreferences.getInstance();
+    return prefs.getBool(isInlet ? _keyInletPumpOn : _keyOutletPumpOn) ?? true;
+  }
+
+  static Future<void> savePumpState({
+    required bool isInlet,
+    required bool isOn,
+  }) async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setBool(isInlet ? _keyInletPumpOn : _keyOutletPumpOn, isOn);
+  }
+
+  static Future<bool> getUvLampState() async {
+    final prefs = await SharedPreferences.getInstance();
+    return prefs.getBool(_keyUvLampOn) ?? true;
+  }
+
+  static Future<void> saveUvLampState({required bool isOn}) async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setBool(_keyUvLampOn, isOn);
   }
 
   static Future<void> resetToDefaults() async {
