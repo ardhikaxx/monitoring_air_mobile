@@ -147,6 +147,14 @@ class SensorSimulationProvider with ChangeNotifier {
   void _tickSimulation() {
     if (!_isMonitoring) return;
 
+    // Track previous status to detect critical transitions for alerts
+    final prevCriticalCount = errorOrOfflineSensorsCount;
+
+    _sensors = _simulationService.updateSensors(
+      currentSensors: _sensors,
+      deviceStatus: _device.status,
+    );
+
     final flowRate = _getSensorValue(SensorType.flowRateInlet, fallback: 20.0);
     _device = _device.copyWith(
       uptime: _device.uptime + Duration(seconds: _updateInterval),
@@ -154,14 +162,6 @@ class SensorSimulationProvider with ChangeNotifier {
       flowRate: flowRate,
       totalProcessedVolume: _device.totalProcessedVolume +
           ((flowRate / 3600) * _updateInterval),
-    );
-
-    // Track previous status to detect critical transitions for alerts
-    final prevCriticalCount = errorOrOfflineSensorsCount;
-
-    _sensors = _simulationService.updateSensors(
-      currentSensors: _sensors,
-      deviceStatus: _device.status,
     );
 
     // Trigger alert only when status worsens
