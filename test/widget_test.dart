@@ -13,7 +13,9 @@ import 'package:monitoring_air_mobile/screens/inlet_monitoring_screen.dart';
 import 'package:monitoring_air_mobile/screens/outlet_monitoring_screen.dart';
 import 'package:monitoring_air_mobile/screens/main_navigation_shell.dart';
 import 'package:monitoring_air_mobile/core/constants/app_colors.dart';
+import 'package:monitoring_air_mobile/widgets/app_bar_header.dart';
 import 'package:monitoring_air_mobile/widgets/floating_pill_nav_bar.dart';
+import 'package:monitoring_air_mobile/widgets/iot_filter_3d_viewer.dart';
 import 'package:monitoring_air_mobile/widgets/monitoring_chart_card.dart';
 import 'package:monitoring_air_mobile/widgets/pump_control_card.dart';
 import 'package:monitoring_air_mobile/widgets/sensor_group_gauge_card.dart';
@@ -40,8 +42,18 @@ void main() {
     expect(find.byType(MainNavigationShell), findsOneWidget);
     expect(find.byType(FloatingPillNavBar), findsOneWidget);
     expect(find.byType(DashboardScreen), findsOneWidget);
-    expect(find.text('AquaMonitor'), findsOneWidget);
+    expect(
+      find.descendant(
+        of: find.descendant(
+          of: find.byType(DashboardScreen),
+          matching: find.byType(AppBarHeader),
+        ),
+        matching: find.text('Dashboard Monitoring'),
+      ),
+      findsOneWidget,
+    );
     expect(find.text('Dashboard Monitoring'), findsOneWidget);
+    expect(find.text('AquaMonitor'), findsNothing);
     expect(find.text('AquaMonitor • IoT Water Treatment System'), findsNothing);
     expect(find.text('Auto-Sync'), findsNothing);
     expect(find.text('Paused'), findsNothing);
@@ -484,6 +496,189 @@ void main() {
       tester.widget<Text>(find.descendant(of: outletCard, matching: find.text('28.0'))).style?.color,
       const Color(0xFFF97316),
     );
+
+    provider.dispose();
+  });
+
+  testWidgets('Dashboard renders 3D viewer directly above Pompa Inlet and Pompa Outlet cards', (WidgetTester tester) async {
+    final provider = SensorSimulationProvider();
+
+    await tester.pumpWidget(
+      ChangeNotifierProvider.value(
+        value: provider,
+        child: const AquaMonitorApp(),
+      ),
+    );
+    await tester.pump(const Duration(milliseconds: 100));
+
+    final viewer = find.byType(IotFilter3dViewer);
+    final inletCard = find.widgetWithText(PumpControlCard, 'Pompa Inlet');
+    final outletCard = find.widgetWithText(PumpControlCard, 'Pompa Outlet');
+
+    expect(viewer, findsOneWidget);
+    expect(find.text('Model 3D Filter Multimedia'), findsNothing);
+
+    final viewerRect = tester.getRect(viewer);
+    final inletRect = tester.getRect(inletCard);
+    final outletRect = tester.getRect(outletCard);
+
+    expect(viewerRect.bottom, lessThanOrEqualTo(inletRect.top));
+    expect(viewerRect.bottom, lessThanOrEqualTo(outletRect.top));
+
+    provider.dispose();
+  });
+
+  testWidgets('3D viewer ignores manual pointer gestures and lets dashboard scroll', (WidgetTester tester) async {
+    final provider = SensorSimulationProvider();
+
+    await tester.pumpWidget(
+      ChangeNotifierProvider.value(
+        value: provider,
+        child: const AquaMonitorApp(),
+      ),
+    );
+    await tester.pump(const Duration(milliseconds: 100));
+
+    final viewer = find.byType(IotFilter3dViewer);
+    final ignorePointerFinder = find.descendant(
+      of: viewer,
+      matching: find.byType(IgnorePointer),
+    );
+    expect(ignorePointerFinder, findsOneWidget);
+    final ignorePointer = tester.widget<IgnorePointer>(ignorePointerFinder);
+    expect(ignorePointer.ignoring, isTrue);
+
+    final scrollViewFinder = find.descendant(
+      of: find.byType(DashboardScreen),
+      matching: find.byType(SingleChildScrollView),
+    );
+    final scrollable = tester.state<ScrollableState>(
+      find.descendant(
+        of: scrollViewFinder,
+        matching: find.byType(Scrollable),
+      ),
+    );
+    final initialOffset = scrollable.position.pixels;
+
+    // Dragging vertically on top of the 3D viewer should pass through to scroll the dashboard
+    await tester.dragFrom(tester.getCenter(viewer), const Offset(0, -160));
+    await tester.pump(const Duration(milliseconds: 200));
+
+    expect(scrollable.position.pixels, greaterThan(initialOffset));
+
+    provider.dispose();
+  });
+
+  test('IotFilter3dViewer auto-sweep stays smoothly within 70-degree front arc', () {
+    const viewer = IotFilter3dViewer();
+
+    expect(viewer.sweepDegrees, 70.0);
+    expect(viewer.minThetaDeg, -35.0);
+    expect(viewer.maxThetaDeg, 35.0);
+    expect(viewer.initialCameraOrbit, '32deg 74deg 72%');
+    expect(viewer.minCameraOrbit, '-35deg auto 45%');
+    expect(viewer.maxCameraOrbit, '35deg auto auto');
+
+    // Starts smoothly at initialThetaDeg (32 deg) with zero jump
+    final startTheta = IotFilter3dViewer.computeSweepThetaDeg(elapsedMs: 0);
+    expect(startTheta, closeTo(32.0, 1e-6));
+
+    // Sample full 8-second cycle every 16ms (~60fps)
+    double minObserved = double.infinity;
+    double maxObserved = double.negativeInfinity;
+    double prevTheta = startTheta;
+    double maxStepDelta = 0.0;
+
+    for (var ms = 16; ms <= 8000; ms += 16) {
+      final theta = IotFilter3dViewer.computeSweepThetaDeg(
+        elapsedMs: ms.toDouble(),
+      );
+      expect(theta, inInclusiveRange(-35.0, 35.0));
+      if (theta < minObserved) minObserved = theta;
+      if (theta > maxObserved) maxObserved = theta;
+      final delta = (theta - prevTheta).abs();
+      if (delta > maxStepDelta) maxStepDelta = delta;
+      prevTheta = theta;
+    }
+
+    // Covers the full 70-degree range smoothly
+    expect(minObserved, closeTo(-35.0, 0.2));
+    expect(maxObserved, closeTo(35.0, 0.2));
+    expect(maxStepDelta, lessThan(1.0));
+
+    // Generated JS targets the model-viewer element with bounded 70-deg sine sweep
+    final script = IotFilter3dViewer.buildAutoSweepScript();
+    expect(script, contains('iot-filter-3d-viewer'));
+    expect(script, contains('requestAnimationFrame'));
+    expect(script, contains('viewer.cameraOrbit'));
+    expect(script, contains('-35.000'));
+    expect(script, contains('35.000'));
+    expect(script, contains('74deg 72%'));
+    expect(IotFilter3dViewer.nonInteractiveCss, contains('pointer-events: none'));
+  });
+
+  testWidgets('Dashboard shows vertical flow rate and processed volume pills beside 3D viewer', (WidgetTester tester) async {
+    final provider = SensorSimulationProvider();
+
+    await tester.pumpWidget(
+      ChangeNotifierProvider.value(
+        value: provider,
+        child: const AquaMonitorApp(),
+      ),
+    );
+    await tester.pump(const Duration(milliseconds: 100));
+
+    final viewer = find.byType(IotFilter3dViewer);
+    final debitText = find.descendant(
+      of: find.byType(DashboardScreen),
+      matching: find.text('Debit'),
+    );
+    final olahanText = find.descendant(
+      of: find.byType(DashboardScreen),
+      matching: find.text('Olahan'),
+    );
+
+    expect(debitText, findsOneWidget);
+    expect(olahanText, findsOneWidget);
+    expect(
+      find.text('${provider.device.flowRate.toStringAsFixed(0)} L/j'),
+      findsOneWidget,
+    );
+    expect(
+      find.text('${provider.device.totalProcessedVolume.toStringAsFixed(0)} L'),
+      findsOneWidget,
+    );
+
+    final viewerRect = tester.getRect(viewer);
+    final leftPillRect = tester.getRect(debitText);
+    final rightPillRect = tester.getRect(olahanText);
+
+    // Left pill sits on the left side and right pill sits on the right side of the 3D area
+    expect(leftPillRect.left, lessThan(rightPillRect.left));
+    expect(leftPillRect.top, greaterThanOrEqualTo(viewerRect.top));
+    expect(leftPillRect.bottom, lessThanOrEqualTo(viewerRect.bottom));
+    expect(rightPillRect.top, greaterThanOrEqualTo(viewerRect.top));
+    expect(rightPillRect.bottom, lessThanOrEqualTo(viewerRect.bottom));
+
+    // Verify vertical pill container proportions (taller than wide)
+    final pillContainer = find.ancestor(
+      of: debitText,
+      matching: find.byWidgetPredicate(
+        (w) => w is Container && w.constraints?.maxWidth == 56,
+      ),
+    );
+    expect(pillContainer, findsOneWidget);
+    final pillSize = tester.getSize(pillContainer);
+    expect(pillSize.height, greaterThan(pillSize.width));
+
+    // Reactive update when low flow rate scenario is applied
+    provider.applyScenario(DemoScenario.lowFlowRate);
+    await tester.pump();
+    expect(
+      find.text('${provider.device.flowRate.toStringAsFixed(0)} L/j'),
+      findsOneWidget,
+    );
+    expect(provider.device.flowRate, lessThan(15.0));
 
     provider.dispose();
   });
