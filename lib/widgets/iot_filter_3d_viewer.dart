@@ -34,7 +34,7 @@ class IotFilter3dViewer extends StatelessWidget {
     this.initialThetaDeg = 32,
     this.phiDeg = 74,
     this.radiusPercent = 72,
-    this.sweepCycleDuration = const Duration(seconds: 8),
+    this.sweepCycleDuration = const Duration(seconds: 16),
   }) : assert(sweepDegrees > 0 && sweepDegrees <= 360);
 
   double get _amplitudeDeg => sweepDegrees / 2;
@@ -72,7 +72,7 @@ class IotFilter3dViewer extends StatelessWidget {
     double centerThetaDeg = 0,
     double sweepDegrees = 70,
     double initialThetaDeg = 32,
-    Duration sweepCycleDuration = const Duration(seconds: 8),
+    Duration sweepCycleDuration = const Duration(seconds: 16),
   }) {
     final amplitude = sweepDegrees / 2;
     final periodMs = sweepCycleDuration.inMilliseconds;
@@ -97,7 +97,7 @@ class IotFilter3dViewer extends StatelessWidget {
     double initialThetaDeg = 32,
     double phiDeg = 74,
     double radiusPercent = 72,
-    Duration sweepCycleDuration = const Duration(seconds: 8),
+    Duration sweepCycleDuration = const Duration(seconds: 16),
   }) {
     final amplitude = sweepDegrees / 2;
     final minTheta = centerThetaDeg - amplitude;

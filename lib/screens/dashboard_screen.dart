@@ -52,7 +52,7 @@ class DashboardScreen extends StatelessWidget {
                   Expanded(
                     child: PumpControlCard(
                       title: 'Pompa Inlet',
-                      subtitle: 'Pompa Air Baku',
+                      subtitle: 'Pompa 1 • Relay P16',
                       isOn: provider.isInletPumpOn,
                       accentColor: AppColors.rawWater,
                       onChanged: provider.setInletPump,
@@ -62,7 +62,7 @@ class DashboardScreen extends StatelessWidget {
                   Expanded(
                     child: PumpControlCard(
                       title: 'Pompa Outlet',
-                      subtitle: 'Pompa Air Bersih',
+                      subtitle: 'Pompa 2 • Relay P17',
                       isOn: provider.isOutletPumpOn,
                       accentColor: AppColors.techBlue,
                       onChanged: provider.setOutletPump,

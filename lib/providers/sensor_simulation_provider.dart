@@ -7,11 +7,14 @@ import '../models/sensor_model.dart';
 import '../models/sensor_reading_model.dart';
 import '../models/sensor_test_result_model.dart';
 import '../models/water_quality_model.dart';
+import '../services/firebase_iot_service.dart';
 import '../services/simulation_service.dart';
 import '../services/storage_service.dart';
 
 class SensorSimulationProvider with ChangeNotifier {
   final SimulationService _simulationService = SimulationService();
+  final IotBackendService? iotService;
+  final List<StreamSubscription<dynamic>> _iotSubscriptions = [];
 
   late DeviceModel _device;
   late List<SensorModel> _sensors;
@@ -27,14 +30,22 @@ class SensorSimulationProvider with ChangeNotifier {
   bool _uvLampStateDirty = false;
   Timer? _simulationTimer;
 
+  // Real ESP32 / Firebase IoT state
+  Esp32DeviceState? _esp32DeviceState;
+  String? _firebaseError;
+  List<WifiNetworkItem> _scannedWifiNetworks = const [];
+  bool _isScanningWifi = false;
+  WifiSwitchStatus? _wifiSwitchStatus;
+
   // Stream/callback for important notification events (SnackBar)
   final StreamController<String> _notificationStreamController =
       StreamController<String>.broadcast();
   Stream<String> get notificationEvents => _notificationStreamController.stream;
 
-  SensorSimulationProvider() {
+  SensorSimulationProvider({this.iotService}) {
     _initData();
     _loadSavedSettings();
+    _initIotConnection();
     _startTimer();
   }
 
@@ -75,7 +86,123 @@ class SensorSimulationProvider with ChangeNotifier {
   bool get isInletPumpOn => _isInletPumpOn;
   bool get isOutletPumpOn => _isOutletPumpOn;
   bool get isUvLampOn => _isUvLampOn;
+  bool get hasIotBackend => iotService != null;
+  Esp32DeviceState? get esp32DeviceState => _esp32DeviceState;
+  bool get isEsp32Online =>
+      _esp32DeviceState?.isFreshAt(DateTime.now().millisecondsSinceEpoch) ??
+      false;
+  String? get firebaseError => _firebaseError;
+  List<WifiNetworkItem> get scannedWifiNetworks => _scannedWifiNetworks;
+  bool get isScanningWifi => _isScanningWifi;
+  WifiSwitchStatus? get wifiSwitchStatus => _wifiSwitchStatus;
   DemoScenario get currentScenario => _simulationService.activeScenario;
+
+  void _initIotConnection() {
+    final service = iotService;
+    if (service == null) return;
+
+    _iotSubscriptions.add(
+      service.pumpControlsStream.listen((state) {
+        final changed =
+            _isInletPumpOn != state.pump1 || _isOutletPumpOn != state.pump2;
+        _pumpStateDirty = true;
+        _isInletPumpOn = state.pump1;
+        _isOutletPumpOn = state.pump2;
+        StorageService.savePumpState(isInlet: true, isOn: state.pump1);
+        StorageService.savePumpState(isInlet: false, isOn: state.pump2);
+        if (changed) {
+          notifyListeners();
+        }
+      }),
+    );
+
+    _iotSubscriptions.add(
+      service.deviceStateStream.listen((espState) {
+        _esp32DeviceState = espState;
+        _firebaseError = null;
+        final online =
+            espState.isFreshAt(DateTime.now().millisecondsSinceEpoch);
+        _device = _device.copyWith(
+          deviceId: espState.deviceId,
+          status: online
+              ? DeviceConnectionStatus.online
+              : DeviceConnectionStatus.offline,
+          ipAddress: espState.ip,
+          wifiSsid: espState.ssid,
+          wifiRssi: espState.rssi,
+          firmwareVersion: espState.firmware,
+          uptime: Duration(seconds: espState.uptimeSec),
+          lastSync: espState.lastSeenMs > 0
+              ? DateTime.fromMillisecondsSinceEpoch(espState.lastSeenMs)
+              : DateTime.now(),
+        );
+        notifyListeners();
+      }),
+    );
+
+    _iotSubscriptions.add(
+      service.wifiScanStream.listen((scanState) {
+        _scannedWifiNetworks = scanState.networks;
+        _isScanningWifi = false;
+        notifyListeners();
+      }),
+    );
+
+    _iotSubscriptions.add(
+      service.wifiSwitchStatusStream.listen((status) {
+        _wifiSwitchStatus = status;
+        notifyListeners();
+      }),
+    );
+
+    _iotSubscriptions.add(
+      service.errorStream.listen((errMsg) {
+        _firebaseError = errMsg;
+        _isScanningWifi = false;
+        notifyListeners();
+      }),
+    );
+
+    service.initialize();
+  }
+
+  Future<void> requestEsp32WifiScan() async {
+    final service = iotService;
+    if (service == null) return;
+    _isScanningWifi = true;
+    _firebaseError = null;
+    notifyListeners();
+    try {
+      await service.requestWifiScan();
+    } catch (e) {
+      _isScanningWifi = false;
+      _firebaseError = e.toString();
+      notifyListeners();
+    }
+  }
+
+  Future<bool> sendEsp32WifiConfig({
+    required String ssid,
+    required String password,
+  }) async {
+    final service = iotService;
+    if (service == null) return false;
+    _firebaseError = null;
+    try {
+      await service.sendWifiConfig(ssid: ssid, password: password);
+      _addActivity(
+        title: 'Kirim Konfigurasi Wi-Fi ESP32',
+        description: 'Mengirim target Wi-Fi "$ssid" ke ESP32 melalui Firebase.',
+        type: ActivityType.info,
+      );
+      notifyListeners();
+      return true;
+    } catch (e) {
+      _firebaseError = e.toString();
+      notifyListeners();
+      return false;
+    }
+  }
 
   List<SensorModel> get inletSensors =>
       _sensors.where((s) => s.location == SensorLocation.inlet).toList();
@@ -233,6 +360,16 @@ class SensorSimulationProvider with ChangeNotifier {
     }
 
     StorageService.savePumpState(isInlet: isInlet, isOn: isOn);
+
+    if (iotService != null) {
+      iotService!
+          .setPumpState(pumpNumber: isInlet ? 1 : 2, isOn: isOn)
+          .catchError((Object err) {
+        _firebaseError = err.toString();
+        _emitNotification('Gagal mengirim perintah pompa ke Firebase.');
+        notifyListeners();
+      });
+    }
 
     final pumpName = isInlet ? 'Pompa Inlet' : 'Pompa Outlet';
     final statusLabel = isOn ? 'dinyalakan (ON)' : 'dimatikan (OFF)';
@@ -544,6 +681,11 @@ class SensorSimulationProvider with ChangeNotifier {
   @override
   void dispose() {
     _simulationTimer?.cancel();
+    for (final sub in _iotSubscriptions) {
+      sub.cancel();
+    }
+    _iotSubscriptions.clear();
+    iotService?.dispose();
     _notificationStreamController.close();
     super.dispose();
   }

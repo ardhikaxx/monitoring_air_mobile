@@ -23,6 +23,8 @@ class InletMonitoringScreen extends StatelessWidget {
       appBar: const AppBarHeader(
         title: 'Inlet Monitoring',
         subtitle: 'Kualitas Air Baku Sungai',
+        leadingIcon: Icons.input_rounded,
+        leadingColor: AppColors.rawWater,
       ),
       body: RefreshIndicator(
         color: AppColors.techBlue,
@@ -33,7 +35,7 @@ class InletMonitoringScreen extends StatelessWidget {
           physics: const AlwaysScrollableScrollPhysics(
             parent: BouncingScrollPhysics(),
           ),
-          padding: const EdgeInsets.symmetric(horizontal: 16.0, vertical: 14.0),
+          padding: const EdgeInsets.fromLTRB(16.0, 6.0, 16.0, 14.0),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [

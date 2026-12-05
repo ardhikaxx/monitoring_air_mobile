@@ -1,3 +1,4 @@
+import 'package:firebase_core/firebase_core.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:intl/date_symbol_data_local.dart';
@@ -5,12 +6,21 @@ import 'package:provider/provider.dart';
 import 'core/constants/app_theme.dart';
 import 'providers/sensor_simulation_provider.dart';
 import 'screens/main_navigation_shell.dart';
+import 'services/firebase_iot_service.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
 
   // Initialize Indonesian locale formatting
   await initializeDateFormatting('id_ID', null);
+
+  IotBackendService? iotService;
+  try {
+    await Firebase.initializeApp();
+    iotService = FirebaseIotService();
+  } catch (e) {
+    debugPrint('Firebase initialization error: $e');
+  }
 
   // Set clean system UI overlay style
   SystemChrome.setSystemUIOverlayStyle(
@@ -24,7 +34,7 @@ Future<void> main() async {
 
   runApp(
     ChangeNotifierProvider(
-      create: (_) => SensorSimulationProvider(),
+      create: (_) => SensorSimulationProvider(iotService: iotService),
       child: const AquaMonitorApp(),
     ),
   );

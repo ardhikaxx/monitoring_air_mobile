@@ -21,6 +21,7 @@ import 'package:monitoring_air_mobile/widgets/pump_control_card.dart';
 import 'package:monitoring_air_mobile/widgets/sensor_group_gauge_card.dart';
 import 'package:monitoring_air_mobile/widgets/sensor_mini_chart.dart';
 import 'package:monitoring_air_mobile/widgets/sensor_radial_arc_gauge.dart';
+import 'package:monitoring_air_mobile/widgets/settings_bottom_sheet.dart';
 import 'package:monitoring_air_mobile/widgets/statistics_card.dart';
 import 'package:monitoring_air_mobile/widgets/uv_lamp_control_card.dart';
 
@@ -583,13 +584,13 @@ void main() {
     final startTheta = IotFilter3dViewer.computeSweepThetaDeg(elapsedMs: 0);
     expect(startTheta, closeTo(32.0, 1e-6));
 
-    // Sample full 8-second cycle every 16ms (~60fps)
+    // Sample full 16-second cycle every 16ms (~60fps)
     double minObserved = double.infinity;
     double maxObserved = double.negativeInfinity;
     double prevTheta = startTheta;
     double maxStepDelta = 0.0;
 
-    for (var ms = 16; ms <= 8000; ms += 16) {
+    for (var ms = 16; ms <= 16000; ms += 16) {
       final theta = IotFilter3dViewer.computeSweepThetaDeg(
         elapsedMs: ms.toDouble(),
       );
@@ -601,10 +602,10 @@ void main() {
       prevTheta = theta;
     }
 
-    // Covers the full 70-degree range smoothly
+    // Covers the full 70-degree range smoothly and gently
     expect(minObserved, closeTo(-35.0, 0.2));
     expect(maxObserved, closeTo(35.0, 0.2));
-    expect(maxStepDelta, lessThan(1.0));
+    expect(maxStepDelta, lessThan(0.25));
 
     // Generated JS targets the model-viewer element with bounded 70-deg sine sweep
     final script = IotFilter3dViewer.buildAutoSweepScript();
@@ -679,6 +680,112 @@ void main() {
       findsOneWidget,
     );
     expect(provider.device.flowRate, lessThan(15.0));
+
+    provider.dispose();
+  });
+
+  testWidgets('All monitoring screens render floating capsule AppBarHeader without overlapping body', (WidgetTester tester) async {
+    final provider = SensorSimulationProvider();
+
+    await tester.pumpWidget(
+      ChangeNotifierProvider.value(
+        value: provider,
+        child: const AquaMonitorApp(),
+      ),
+    );
+    await tester.pump(const Duration(milliseconds: 100));
+
+    Future<void> verifyFloatingHeader({
+      required Type screenType,
+      required String expectedTitle,
+      required IconData expectedIcon,
+      required Finder firstContentFinder,
+    }) async {
+      final screenFinder = find.byType(screenType);
+      final scaffold = tester.widget<Scaffold>(
+        find.descendant(of: screenFinder, matching: find.byType(Scaffold)),
+      );
+      expect(scaffold.extendBodyBehindAppBar, isFalse);
+
+      final headerFinder = find.descendant(
+        of: screenFinder,
+        matching: find.byType(AppBarHeader),
+      );
+      expect(headerFinder, findsOneWidget);
+      expect(
+        find.descendant(of: headerFinder, matching: find.byType(AppBar)),
+        findsNothing,
+      );
+      expect(
+        find.descendant(of: headerFinder, matching: find.text(expectedTitle)),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(of: headerFinder, matching: find.byIcon(expectedIcon)),
+        findsOneWidget,
+      );
+
+      final capsuleMaterialFinder = find.descendant(
+        of: headerFinder,
+        matching: find.byWidgetPredicate(
+          (w) => w is Material && w.shape is StadiumBorder,
+        ),
+      );
+      expect(capsuleMaterialFinder, findsOneWidget);
+
+      final screenWidth = tester.getSize(screenFinder).width;
+      final capsuleRect = tester.getRect(capsuleMaterialFinder);
+      expect(capsuleRect.left, greaterThanOrEqualTo(16.0));
+      expect(capsuleRect.right, lessThanOrEqualTo(screenWidth - 16.0));
+      expect(capsuleRect.height, closeTo(AppBarHeader.capsuleHeight, 0.5));
+
+      final headerRect = tester.getRect(headerFinder);
+      final contentRect = tester.getRect(firstContentFinder);
+      expect(contentRect.top, greaterThanOrEqualTo(headerRect.bottom));
+    }
+
+    // 1. Dashboard floating capsule header
+    await verifyFloatingHeader(
+      screenType: DashboardScreen,
+      expectedTitle: 'Dashboard Monitoring',
+      expectedIcon: Icons.water_drop_rounded,
+      firstContentFinder: find.byType(IotFilter3dViewer),
+    );
+
+    // Settings button inside floating capsule opens SettingsBottomSheet
+    await tester.tap(
+      find.descendant(
+        of: find.descendant(
+          of: find.byType(DashboardScreen),
+          matching: find.byType(AppBarHeader),
+        ),
+        matching: find.byIcon(Icons.tune_rounded),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.byType(SettingsBottomSheet), findsOneWidget);
+    Navigator.of(tester.element(find.byType(SettingsBottomSheet))).pop();
+    await tester.pumpAndSettle();
+
+    // 2. Inlet floating capsule header
+    await tester.tap(find.text('Inlet'));
+    await tester.pump(const Duration(milliseconds: 300));
+    await verifyFloatingHeader(
+      screenType: InletMonitoringScreen,
+      expectedTitle: 'Inlet Monitoring',
+      expectedIcon: Icons.input_rounded,
+      firstContentFinder: find.text('Jalur Inlet (Air Baku)'),
+    );
+
+    // 3. Outlet floating capsule header
+    await tester.tap(find.text('Outlet'));
+    await tester.pump(const Duration(milliseconds: 300));
+    await verifyFloatingHeader(
+      screenType: OutletMonitoringScreen,
+      expectedTitle: 'Outlet Monitoring',
+      expectedIcon: Icons.output_rounded,
+      firstContentFinder: find.text('Jalur Outlet (Air Hasil)'),
+    );
 
     provider.dispose();
   });

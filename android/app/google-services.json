@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "134493212711",
+    "project_id": "iot-penjernihan",
+    "storage_bucket": "iot-penjernihan.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:134493212711:android:5b1befbe11a1a72108fe02",
+        "android_client_info": {
+          "package_name": "com.example.monitoring_air_mobile"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyCzAhCOfBVWbkO40sjUoMQ0U6VfWX64VVw"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}
