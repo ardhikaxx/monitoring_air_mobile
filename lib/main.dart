@@ -6,6 +6,7 @@ import 'package:provider/provider.dart';
 import 'core/constants/app_theme.dart';
 import 'providers/sensor_simulation_provider.dart';
 import 'screens/main_navigation_shell.dart';
+import 'screens/splash_screen.dart';
 import 'services/firebase_iot_service.dart';
 
 Future<void> main() async {
@@ -41,7 +42,12 @@ Future<void> main() async {
 }
 
 class AquaMonitorApp extends StatelessWidget {
-  const AquaMonitorApp({super.key});
+  final bool showSplash;
+
+  const AquaMonitorApp({
+    super.key,
+    this.showSplash = true,
+  });
 
   @override
   Widget build(BuildContext context) {
@@ -49,7 +55,7 @@ class AquaMonitorApp extends StatelessWidget {
       title: 'AquaMonitor – IoT Water Treatment',
       debugShowCheckedModeBanner: false,
       theme: AppTheme.lightTheme,
-      home: const MainNavigationShell(),
+      home: showSplash ? const SplashScreen() : const MainNavigationShell(),
     );
   }
 }
