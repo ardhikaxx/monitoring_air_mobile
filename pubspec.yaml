@@ -67,6 +67,8 @@ flutter:
   uses-material-design: true
 
   assets:
+    - assets/app_logo.png
+    - assets/splash/
     - assets/models/filter_multimedia_iot.glb
 
   # An image asset can refer to one or more resolution-specific "variants", see
