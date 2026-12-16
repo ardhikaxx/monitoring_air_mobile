@@ -28,8 +28,6 @@ class OutletMonitoringScreen extends StatelessWidget {
       appBar: const AppBarHeader(
         title: 'Outlet Monitoring',
         subtitle: 'Kualitas Air Hasil Filtrasi',
-        leadingIcon: Icons.output_rounded,
-        leadingColor: AppColors.techBlue,
       ),
       body: RefreshIndicator(
         color: AppColors.techBlue,
