@@ -5,6 +5,7 @@ import '../core/constants/app_colors.dart';
 import '../providers/sensor_simulation_provider.dart';
 import '../services/esp32_wifi_provisioning_service.dart';
 import '../services/firebase_iot_service.dart';
+import 'app_logo.dart';
 
 class Esp32WifiSheet extends StatefulWidget {
   final Esp32WifiProvisioningService? provisioningService;
@@ -300,6 +301,14 @@ class _Esp32WifiSheetState extends State<Esp32WifiSheet> {
                       ),
                     ],
                   ),
+                ),
+                const SizedBox(width: 8),
+                AppLogo(
+                  size: 24,
+                  showBadge: true,
+                  badgePadding: 5,
+                  badgeBackgroundColor: AppColors.lightTechBlue,
+                  badgeBorderColor: AppColors.techBlue.withValues(alpha: 0.2),
                 ),
               ],
             ),
