@@ -3,6 +3,7 @@ import 'package:provider/provider.dart';
 import '../core/constants/app_colors.dart';
 import '../providers/sensor_simulation_provider.dart';
 import '../services/storage_service.dart';
+import 'app_logo.dart';
 import 'esp32_wifi_sheet.dart';
 
 class SettingsBottomSheet extends StatefulWidget {
@@ -176,6 +177,14 @@ class _SettingsBottomSheetState extends State<SettingsBottomSheet> {
                       ),
                     ],
                   ),
+                ),
+                const SizedBox(width: 8),
+                AppLogo(
+                  size: 24,
+                  showBadge: true,
+                  badgePadding: 5,
+                  badgeBackgroundColor: AppColors.lightTechBlue,
+                  badgeBorderColor: AppColors.techBlue.withValues(alpha: 0.2),
                 ),
               ],
             ),
