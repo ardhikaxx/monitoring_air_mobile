@@ -12,8 +12,11 @@ import 'package:monitoring_air_mobile/screens/dashboard_screen.dart';
 import 'package:monitoring_air_mobile/screens/inlet_monitoring_screen.dart';
 import 'package:monitoring_air_mobile/screens/outlet_monitoring_screen.dart';
 import 'package:monitoring_air_mobile/screens/main_navigation_shell.dart';
+import 'package:monitoring_air_mobile/screens/splash_screen.dart';
 import 'package:monitoring_air_mobile/core/constants/app_colors.dart';
 import 'package:monitoring_air_mobile/widgets/app_bar_header.dart';
+import 'package:monitoring_air_mobile/widgets/app_logo.dart';
+import 'package:monitoring_air_mobile/widgets/esp32_wifi_sheet.dart';
 import 'package:monitoring_air_mobile/widgets/floating_pill_nav_bar.dart';
 import 'package:monitoring_air_mobile/widgets/iot_filter_3d_viewer.dart';
 import 'package:monitoring_air_mobile/widgets/monitoring_chart_card.dart';
@@ -32,7 +35,7 @@ void main() {
     await tester.pumpWidget(
       ChangeNotifierProvider.value(
         value: provider,
-        child: const AquaMonitorApp(),
+        child: const AquaMonitorApp(showSplash: false),
       ),
     );
 
@@ -86,7 +89,7 @@ void main() {
     await tester.pumpWidget(
       ChangeNotifierProvider.value(
         value: provider,
-        child: const AquaMonitorApp(),
+        child: const AquaMonitorApp(showSplash: false),
       ),
     );
     await tester.pump(const Duration(milliseconds: 100));
@@ -233,7 +236,7 @@ void main() {
     await tester.pumpWidget(
       ChangeNotifierProvider.value(
         value: provider,
-        child: const AquaMonitorApp(),
+        child: const AquaMonitorApp(showSplash: false),
       ),
     );
     await tester.pump(const Duration(milliseconds: 100));
@@ -336,7 +339,7 @@ void main() {
     await tester.pumpWidget(
       ChangeNotifierProvider.value(
         value: provider,
-        child: const AquaMonitorApp(),
+        child: const AquaMonitorApp(showSplash: false),
       ),
     );
     await tester.pump(const Duration(milliseconds: 100));
@@ -421,7 +424,7 @@ void main() {
     await tester.pumpWidget(
       ChangeNotifierProvider.value(
         value: provider,
-        child: const AquaMonitorApp(),
+        child: const AquaMonitorApp(showSplash: false),
       ),
     );
     await tester.pump(const Duration(milliseconds: 100));
@@ -507,7 +510,7 @@ void main() {
     await tester.pumpWidget(
       ChangeNotifierProvider.value(
         value: provider,
-        child: const AquaMonitorApp(),
+        child: const AquaMonitorApp(showSplash: false),
       ),
     );
     await tester.pump(const Duration(milliseconds: 100));
@@ -535,7 +538,7 @@ void main() {
     await tester.pumpWidget(
       ChangeNotifierProvider.value(
         value: provider,
-        child: const AquaMonitorApp(),
+        child: const AquaMonitorApp(showSplash: false),
       ),
     );
     await tester.pump(const Duration(milliseconds: 100));
@@ -624,7 +627,7 @@ void main() {
     await tester.pumpWidget(
       ChangeNotifierProvider.value(
         value: provider,
-        child: const AquaMonitorApp(),
+        child: const AquaMonitorApp(showSplash: false),
       ),
     );
     await tester.pump(const Duration(milliseconds: 100));
@@ -690,7 +693,7 @@ void main() {
     await tester.pumpWidget(
       ChangeNotifierProvider.value(
         value: provider,
-        child: const AquaMonitorApp(),
+        child: const AquaMonitorApp(showSplash: false),
       ),
     );
     await tester.pump(const Duration(milliseconds: 100));
@@ -698,7 +701,6 @@ void main() {
     Future<void> verifyFloatingHeader({
       required Type screenType,
       required String expectedTitle,
-      required IconData expectedIcon,
       required Finder firstContentFinder,
     }) async {
       final screenFinder = find.byType(screenType);
@@ -720,8 +722,19 @@ void main() {
         find.descendant(of: headerFinder, matching: find.text(expectedTitle)),
         findsOneWidget,
       );
+      final logoFinder = find.descendant(
+        of: headerFinder,
+        matching: find.byType(AppLogo),
+      );
+      expect(logoFinder, findsOneWidget);
+      final logoWidget = tester.widget<AppLogo>(logoFinder);
+      expect(logoWidget.showBadge, isFalse);
+      expect(logoWidget.size, 40);
       expect(
-        find.descendant(of: headerFinder, matching: find.byIcon(expectedIcon)),
+        find.descendant(
+          of: logoFinder,
+          matching: find.byType(Image),
+        ),
         findsOneWidget,
       );
 
@@ -748,11 +761,10 @@ void main() {
     await verifyFloatingHeader(
       screenType: DashboardScreen,
       expectedTitle: 'Dashboard Monitoring',
-      expectedIcon: Icons.water_drop_rounded,
       firstContentFinder: find.byType(IotFilter3dViewer),
     );
 
-    // Settings button inside floating capsule opens SettingsBottomSheet
+    // Settings button inside floating capsule opens SettingsBottomSheet with AppLogo
     await tester.tap(
       find.descendant(
         of: find.descendant(
@@ -764,7 +776,36 @@ void main() {
     );
     await tester.pumpAndSettle();
     expect(find.byType(SettingsBottomSheet), findsOneWidget);
+    expect(
+      find.descendant(
+        of: find.byType(SettingsBottomSheet),
+        matching: find.byType(AppLogo),
+      ),
+      findsOneWidget,
+    );
     Navigator.of(tester.element(find.byType(SettingsBottomSheet))).pop();
+    await tester.pumpAndSettle();
+
+    // Wi-Fi button inside floating capsule opens Esp32WifiSheet with AppLogo
+    await tester.tap(
+      find.descendant(
+        of: find.descendant(
+          of: find.byType(DashboardScreen),
+          matching: find.byType(AppBarHeader),
+        ),
+        matching: find.byIcon(Icons.wifi_rounded),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.byType(Esp32WifiSheet), findsOneWidget);
+    expect(
+      find.descendant(
+        of: find.byType(Esp32WifiSheet),
+        matching: find.byType(AppLogo),
+      ),
+      findsOneWidget,
+    );
+    Navigator.of(tester.element(find.byType(Esp32WifiSheet))).pop();
     await tester.pumpAndSettle();
 
     // 2. Inlet floating capsule header
@@ -773,7 +814,6 @@ void main() {
     await verifyFloatingHeader(
       screenType: InletMonitoringScreen,
       expectedTitle: 'Inlet Monitoring',
-      expectedIcon: Icons.input_rounded,
       firstContentFinder: find.text('Jalur Inlet (Air Baku)'),
     );
 
@@ -783,9 +823,47 @@ void main() {
     await verifyFloatingHeader(
       screenType: OutletMonitoringScreen,
       expectedTitle: 'Outlet Monitoring',
-      expectedIcon: Icons.output_rounded,
       firstContentFinder: find.text('Jalur Outlet (Air Hasil)'),
     );
+
+    provider.dispose();
+  });
+
+  testWidgets('AquaMonitorApp starts with animated SplashScreen and navigates to Dashboard after completion', (WidgetTester tester) async {
+    final provider = SensorSimulationProvider();
+
+    await tester.pumpWidget(
+      ChangeNotifierProvider.value(
+        value: provider,
+        child: const AquaMonitorApp(),
+      ),
+    );
+
+    // Initially on SplashScreen
+    expect(find.byType(SplashScreen), findsOneWidget);
+    expect(find.byType(MainNavigationShell), findsNothing);
+    expect(
+      find.descendant(
+        of: find.byType(SplashScreen),
+        matching: find.byType(AppLogo),
+      ),
+      findsOneWidget,
+    );
+
+    // Mid-animation frame renders text & logo cleanly
+    await tester.pump(const Duration(milliseconds: 1800));
+    expect(find.byType(SplashScreen), findsOneWidget);
+    expect(find.text('AquaMonitor'), findsOneWidget);
+    expect(find.text('IoT Water Treatment System'), findsOneWidget);
+
+    // Complete remaining splash duration (2600ms) + hold (220ms) + fade transition (420ms)
+    await tester.pump(const Duration(milliseconds: 1050));
+    await tester.pump(const Duration(milliseconds: 250));
+    await tester.pump(const Duration(milliseconds: 500));
+
+    expect(find.byType(SplashScreen), findsNothing);
+    expect(find.byType(MainNavigationShell), findsOneWidget);
+    expect(find.byType(DashboardScreen), findsOneWidget);
 
     provider.dispose();
   });
