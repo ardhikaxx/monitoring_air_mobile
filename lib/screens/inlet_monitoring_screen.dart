@@ -23,8 +23,6 @@ class InletMonitoringScreen extends StatelessWidget {
       appBar: const AppBarHeader(
         title: 'Inlet Monitoring',
         subtitle: 'Kualitas Air Baku Sungai',
-        leadingIcon: Icons.input_rounded,
-        leadingColor: AppColors.rawWater,
       ),
       body: RefreshIndicator(
         color: AppColors.techBlue,
