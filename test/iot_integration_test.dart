@@ -6,6 +6,8 @@ import 'package:http/testing.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:monitoring_air_mobile/models/device_model.dart';
+import 'package:monitoring_air_mobile/models/sensor_reading_model.dart';
 import 'package:monitoring_air_mobile/providers/sensor_simulation_provider.dart';
 import 'package:monitoring_air_mobile/services/esp32_wifi_provisioning_service.dart';
 import 'package:monitoring_air_mobile/services/firebase_iot_service.dart';
@@ -306,6 +308,42 @@ void main() {
     expect(fakeBackend.wifiConfigsSent.length, 1);
     expect(fakeBackend.wifiConfigsSent.last['ssid'], 'WifiBaru_IoT');
     expect(fakeBackend.wifiConfigsSent.last['password'], 'sandibaru99');
+
+    provider.dispose();
+  });
+
+  test('Dummy inlet and outlet sensors remain active when ESP32 Firebase state is offline', () async {
+    final fakeBackend = FakeIotBackendService();
+    final provider = SensorSimulationProvider(iotService: fakeBackend);
+
+    fakeBackend.emitDevice(
+      const Esp32DeviceState(
+        online: false,
+        deviceId: 'ESP32-DOIT-POMPA',
+        ssid: '',
+        ip: '0.0.0.0',
+        rssi: -100,
+        uptimeSec: 0,
+        pump1Actual: false,
+        pump2Actual: false,
+        firmware: '2.0.0',
+        lastSeenMs: 0,
+      ),
+    );
+    await Future<void>.delayed(const Duration(milliseconds: 20));
+
+    expect(provider.isEsp32Online, isFalse);
+    expect(provider.device.status, DeviceConnectionStatus.offline);
+
+    // Refresh simulated sensor telemetry while ESP32 is offline
+    await provider.refreshAllData();
+
+    expect(provider.inletSensors.length, 4);
+    expect(provider.outletSensors.length, 3);
+    for (final sensor in provider.sensors) {
+      expect(sensor.status, isNot(SensorStatus.offline));
+      expect(sensor.currentValue, greaterThan(0.0));
+    }
 
     provider.dispose();
   });
