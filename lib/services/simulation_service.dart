@@ -63,23 +63,14 @@ class SimulationService {
     _activeScenario = scenario;
   }
 
-  // Update a list of sensors with simulated realistic values based on current scenario
+  // Update a list of sensors with simulated realistic values based on current scenario.
+  // Real ESP32 offline status does not silence simulated sensor readings unless
+  // DemoScenario.esp32Disconnected is explicitly active.
   List<SensorModel> updateSensors({
     required List<SensorModel> currentSensors,
     required DeviceConnectionStatus deviceStatus,
   }) {
     final now = DateTime.now();
-
-    // If ESP32 is offline, mark all sensors as offline
-    if (deviceStatus == DeviceConnectionStatus.offline) {
-      return currentSensors.map((sensor) {
-        return sensor.copyWith(
-          status: SensorStatus.offline,
-          healthStatus: 'Komunikasi Terputus (ESP32 Offline)',
-          lastUpdated: now,
-        );
-      }).toList();
-    }
 
     return currentSensors.map((sensor) {
       double newValue = sensor.currentValue;
