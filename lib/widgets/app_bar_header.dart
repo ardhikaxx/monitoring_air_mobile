@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 import '../core/constants/app_colors.dart';
 import '../providers/sensor_simulation_provider.dart';
+import 'app_logo.dart';
 import 'esp32_wifi_sheet.dart';
 import 'settings_bottom_sheet.dart';
 
@@ -14,15 +15,11 @@ class AppBarHeader extends StatelessWidget implements PreferredSizeWidget {
 
   final String title;
   final String subtitle;
-  final IconData leadingIcon;
-  final Color leadingColor;
 
   const AppBarHeader({
     super.key,
     this.title = 'AquaMonitor',
     this.subtitle = 'Water Treatment System',
-    this.leadingIcon = Icons.water_drop_rounded,
-    this.leadingColor = AppColors.navyBlue,
   });
 
   /// Total preferred height including top and bottom floating margins.
@@ -68,22 +65,10 @@ class AppBarHeader extends StatelessWidget implements PreferredSizeWidget {
           child: SizedBox(
             height: capsuleHeight,
             child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 10.0),
+              padding: const EdgeInsets.only(left: 14.0, right: 10.0),
               child: Row(
                 children: [
-                  Container(
-                    width: 38,
-                    height: 38,
-                    decoration: BoxDecoration(
-                      color: leadingColor,
-                      shape: BoxShape.circle,
-                    ),
-                    child: Icon(
-                      leadingIcon,
-                      color: Colors.white,
-                      size: 19,
-                    ),
-                  ),
+                  const AppLogo(size: 40),
                   const SizedBox(width: 10),
                   Expanded(
                     child: Column(
