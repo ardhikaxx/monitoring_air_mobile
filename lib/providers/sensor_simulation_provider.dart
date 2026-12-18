@@ -32,7 +32,10 @@ class SensorSimulationProvider with ChangeNotifier {
 
   // Real ESP32 / Firebase IoT state
   Esp32DeviceState? _esp32DeviceState;
+  FirebaseSensorSnapshot? _latestSensorSnapshot;
+  bool _hasRealtimeSensorData = false;
   String? _firebaseError;
+  String? _sensorsError;
   List<WifiNetworkItem> _scannedWifiNetworks = const [];
   bool _isScanningWifi = false;
   WifiSwitchStatus? _wifiSwitchStatus;
@@ -87,11 +90,13 @@ class SensorSimulationProvider with ChangeNotifier {
   bool get isOutletPumpOn => _isOutletPumpOn;
   bool get isUvLampOn => _isUvLampOn;
   bool get hasIotBackend => iotService != null;
+  bool get hasRealtimeSensorData => _hasRealtimeSensorData;
+  FirebaseSensorSnapshot? get latestSensorSnapshot => _latestSensorSnapshot;
   Esp32DeviceState? get esp32DeviceState => _esp32DeviceState;
   bool get isEsp32Online =>
       _esp32DeviceState?.isFreshAt(DateTime.now().millisecondsSinceEpoch) ??
       false;
-  String? get firebaseError => _firebaseError;
+  String? get firebaseError => _sensorsError ?? _firebaseError;
   List<WifiNetworkItem> get scannedWifiNetworks => _scannedWifiNetworks;
   bool get isScanningWifi => _isScanningWifi;
   WifiSwitchStatus? get wifiSwitchStatus => _wifiSwitchStatus;
@@ -104,12 +109,17 @@ class SensorSimulationProvider with ChangeNotifier {
     _iotSubscriptions.add(
       service.pumpControlsStream.listen((state) {
         final changed =
-            _isInletPumpOn != state.pump1 || _isOutletPumpOn != state.pump2;
+            _isInletPumpOn != state.pump1 ||
+            _isOutletPumpOn != state.pump2 ||
+            _isUvLampOn != state.uv;
         _pumpStateDirty = true;
+        _uvLampStateDirty = true;
         _isInletPumpOn = state.pump1;
         _isOutletPumpOn = state.pump2;
+        _isUvLampOn = state.uv;
         StorageService.savePumpState(isInlet: true, isOn: state.pump1);
         StorageService.savePumpState(isInlet: false, isOn: state.pump2);
+        StorageService.saveUvLampState(isOn: state.uv);
         if (changed) {
           notifyListeners();
         }
@@ -117,9 +127,19 @@ class SensorSimulationProvider with ChangeNotifier {
     );
 
     _iotSubscriptions.add(
+      service.sensorStream.listen(_applyRealtimeSensorSnapshot),
+    );
+
+    _iotSubscriptions.add(
       service.deviceStateStream.listen((espState) {
         _esp32DeviceState = espState;
         _firebaseError = null;
+        if (espState.sensorsHttpCode == 401) {
+          _sensorsError =
+              'ESP32 ditolak (HTTP 401) saat mengirim ke node /sensors. Tambahkan izin "sensors" di Firebase Console > Realtime Database > Rules.';
+        } else if (espState.sensorsHttpCode >= 200 && espState.sensorsHttpCode < 300) {
+          _sensorsError = null;
+        }
         final online =
             espState.isFreshAt(DateTime.now().millisecondsSinceEpoch);
         _device = _device.copyWith(
@@ -157,13 +177,205 @@ class SensorSimulationProvider with ChangeNotifier {
 
     _iotSubscriptions.add(
       service.errorStream.listen((errMsg) {
-        _firebaseError = errMsg;
+        if (errMsg.contains('/sensors') || errMsg.contains('"sensors"')) {
+          _sensorsError = errMsg;
+        } else {
+          _firebaseError = errMsg;
+        }
         _isScanningWifi = false;
         notifyListeners();
       }),
     );
 
     service.initialize();
+  }
+
+  void _applyRealtimeSensorSnapshot(FirebaseSensorSnapshot snapshot) {
+    final isFirstRealtime = !_hasRealtimeSensorData;
+    _hasRealtimeSensorData = true;
+    _latestSensorSnapshot = snapshot;
+    _sensorsError = null;
+    _firebaseError = null;
+
+    final updatedAt = snapshot.lastUpdateMs > 0
+        ? DateTime.fromMillisecondsSinceEpoch(snapshot.lastUpdateMs)
+        : DateTime.now();
+
+    _sensors = _sensors.map((sensor) {
+      double value;
+      String rawStatus;
+      double? voltage;
+
+      switch (sensor.type) {
+        case SensorType.turbidityInlet:
+          value = snapshot.inletTurbidity;
+          rawStatus = snapshot.inletTurbidityStatus;
+          voltage = snapshot.inletTurbidityVoltage;
+          break;
+        case SensorType.phInlet:
+          value = snapshot.inletPh;
+          rawStatus = snapshot.inletPhStatus;
+          voltage = snapshot.inletPhVoltage;
+          break;
+        case SensorType.flowRateInlet:
+          value = snapshot.inletFlowRate;
+          rawStatus = snapshot.inletFlowStatus;
+          break;
+        case SensorType.temperatureInlet:
+          value = snapshot.inletTemperature;
+          rawStatus = snapshot.inletTemperatureStatus;
+          break;
+        case SensorType.turbidityOutlet:
+          value = snapshot.outletTurbidity;
+          rawStatus = snapshot.outletTurbidityStatus;
+          voltage = snapshot.outletTurbidityVoltage;
+          break;
+        case SensorType.phOutlet:
+          value = snapshot.outletPh;
+          rawStatus = snapshot.outletPhStatus;
+          voltage = snapshot.outletPhVoltage;
+          break;
+        case SensorType.temperatureOutlet:
+          value = snapshot.outletTemperature;
+          rawStatus = snapshot.outletTemperatureStatus;
+          break;
+      }
+
+      final mappedStatus = _mapRealtimeStatus(
+        rawStatus: rawStatus,
+        type: sensor.type,
+        value: value,
+        minThreshold: sensor.minThreshold,
+        maxThreshold: sensor.maxThreshold,
+      );
+
+      final healthText = _formatRealtimeHealth(
+        rawStatus: rawStatus,
+        status: mappedStatus,
+        voltage: voltage,
+      );
+
+      final List<SensorReadingModel> updatedReadings = isFirstRealtime
+          ? <SensorReadingModel>[]
+          : List<SensorReadingModel>.from(sensor.readings);
+
+      if (mappedStatus != SensorStatus.offline) {
+        updatedReadings.add(
+          SensorReadingModel(
+            timestamp: updatedAt,
+            value: value,
+            status: mappedStatus,
+          ),
+        );
+        if (updatedReadings.length > 60) {
+          updatedReadings.removeAt(0);
+        }
+      }
+
+      return sensor.copyWith(
+        currentValue: mappedStatus == SensorStatus.offline ? 0.0 : value,
+        lastUpdated: updatedAt,
+        status: mappedStatus,
+        healthStatus: healthText,
+        readings: updatedReadings,
+      );
+    }).toList();
+
+    _device = _device.copyWith(
+      flowRate: snapshot.inletFlowRate,
+      totalProcessedVolume: snapshot.inletTotalVolume,
+      lastSync: updatedAt,
+    );
+
+    notifyListeners();
+  }
+
+  SensorStatus _mapRealtimeStatus({
+    required String rawStatus,
+    required SensorType type,
+    required double value,
+    required double minThreshold,
+    required double maxThreshold,
+  }) {
+    final normalized = rawStatus.toLowerCase().trim();
+    if (normalized != 'normal') {
+      return SensorStatus.offline;
+    }
+
+    switch (type) {
+      case SensorType.turbidityInlet:
+        if (value > 120.0) return SensorStatus.critical;
+        if (value > maxThreshold) return SensorStatus.warning;
+        return SensorStatus.normal;
+      case SensorType.turbidityOutlet:
+        if (value > maxThreshold * 2.0) return SensorStatus.critical;
+        if (value > maxThreshold) return SensorStatus.warning;
+        return SensorStatus.normal;
+      case SensorType.phInlet:
+      case SensorType.phOutlet:
+        if (value < minThreshold - 0.8 || value > maxThreshold + 0.8) {
+          return SensorStatus.critical;
+        }
+        if (value < minThreshold || value > maxThreshold) {
+          return SensorStatus.warning;
+        }
+        return SensorStatus.normal;
+      case SensorType.flowRateInlet:
+        // Flow 0 L/min saat pompa mati tetap dianggap normal (bukan error sensor)
+        if (value > maxThreshold * 1.5) return SensorStatus.warning;
+        return SensorStatus.normal;
+      case SensorType.temperatureInlet:
+      case SensorType.temperatureOutlet:
+        if (value < 10.0 || value > 42.0) return SensorStatus.critical;
+        if (value < minThreshold || value > maxThreshold) {
+          return SensorStatus.warning;
+        }
+        return SensorStatus.normal;
+    }
+  }
+
+  String _formatRealtimeHealth({
+    required String rawStatus,
+    required SensorStatus status,
+    double? voltage,
+  }) {
+    final vInfo = (voltage != null && voltage > 0)
+        ? ' • ${voltage.toStringAsFixed(2)}V'
+        : '';
+    switch (rawStatus.toLowerCase().trim()) {
+      case 'normal':
+        if (status == SensorStatus.critical) return 'Realtime ESP32 • Kritis$vInfo';
+        if (status == SensorStatus.warning) return 'Realtime ESP32 • Peringatan$vInfo';
+        return 'Realtime ESP32 • Normal$vInfo';
+      case 'not_detected':
+        return 'Sensor tidak terdeteksi pada ESP32$vInfo';
+      case 'uncalibrated':
+        return 'Belum dikalibrasi$vInfo';
+      case 'invalid_data':
+        return 'Pembacaan tidak valid$vInfo';
+      default:
+        return 'Menunggu data sensor ESP32...';
+    }
+  }
+
+  Future<bool> requestEsp32WifiReset() async {
+    final service = iotService;
+    if (service == null) return false;
+    _firebaseError = null;
+    try {
+      await service.requestWifiReset();
+      _addActivity(
+        title: 'Reset Wi-Fi ESP32',
+        description: 'Perintah reset Wi-Fi ke hotspot FILTER-AIR-ESP32 dikirim ke ESP32.',
+        type: ActivityType.warning,
+      );
+      notifyListeners();
+      return true;
+    } catch (e) {
+      _firebaseError = e.toString();
+      notifyListeners();
+      return false;
+    }
   }
 
   Future<void> requestEsp32WifiScan() async {
@@ -226,23 +438,48 @@ class SensorSimulationProvider with ChangeNotifier {
       _activities.where((a) => !a.isRead).length;
 
   WaterQualityComparison get waterQualityComparison {
-    final turbIn = _getSensorValue(SensorType.turbidityInlet, fallback: 85.0);
-    final turbOut = _getSensorValue(SensorType.turbidityOutlet, fallback: 3.0);
-    final phIn = _getSensorValue(SensorType.phInlet, fallback: 6.3);
-    final phOut = _getSensorValue(SensorType.phOutlet, fallback: 7.0);
-    final tempIn = _getSensorValue(SensorType.temperatureInlet, fallback: 27.0);
-    final tempOut = _getSensorValue(SensorType.temperatureOutlet, fallback: 28.0);
-    final flow = _getSensorValue(SensorType.flowRateInlet, fallback: 20.0);
+    final turbInSensor = _getSensorByType(SensorType.turbidityInlet);
+    final turbOutSensor = _getSensorByType(SensorType.turbidityOutlet);
+    final phInSensor = _getSensorByType(SensorType.phInlet);
+    final phOutSensor = _getSensorByType(SensorType.phOutlet);
+    final tempInSensor = _getSensorByType(SensorType.temperatureInlet);
+    final tempOutSensor = _getSensorByType(SensorType.temperatureOutlet);
+    final flowSensor = _getSensorByType(SensorType.flowRateInlet);
+
+    final isTurbValid = turbInSensor != null &&
+        turbOutSensor != null &&
+        turbInSensor.status != SensorStatus.offline &&
+        turbOutSensor.status != SensorStatus.offline &&
+        turbInSensor.currentValue > 0;
+    final isPhValid = phInSensor != null &&
+        phOutSensor != null &&
+        phInSensor.status != SensorStatus.offline &&
+        phOutSensor.status != SensorStatus.offline;
+    final isTempValid = tempInSensor != null &&
+        tempOutSensor != null &&
+        tempInSensor.status != SensorStatus.offline &&
+        tempOutSensor.status != SensorStatus.offline;
 
     return WaterQualityComparison(
-      turbidityInlet: turbIn,
-      turbidityOutlet: turbOut,
-      phInlet: phIn,
-      phOutlet: phOut,
-      tempInlet: tempIn,
-      tempOutlet: tempOut,
-      flowRate: flow,
+      turbidityInlet: turbInSensor?.currentValue ?? 0.0,
+      turbidityOutlet: turbOutSensor?.currentValue ?? 0.0,
+      phInlet: phInSensor?.currentValue ?? 0.0,
+      phOutlet: phOutSensor?.currentValue ?? 0.0,
+      tempInlet: tempInSensor?.currentValue ?? 0.0,
+      tempOutlet: tempOutSensor?.currentValue ?? 0.0,
+      flowRate: flowSensor?.currentValue ?? 0.0,
+      isTurbidityValid: isTurbValid,
+      isPhValid: isPhValid,
+      isTempValid: isTempValid,
     );
+  }
+
+  SensorModel? _getSensorByType(SensorType type) {
+    try {
+      return _sensors.firstWhere((s) => s.type == type);
+    } catch (_) {
+      return null;
+    }
   }
 
   double _getSensorValue(SensorType type, {required double fallback}) {
@@ -261,18 +498,28 @@ class SensorSimulationProvider with ChangeNotifier {
     }
   }
 
-  // Timer simulation
+  // Timer simulation + realtime ESP32 staleness watchdog
   void _startTimer() {
     _simulationTimer?.cancel();
     if (!_isMonitoring) return;
 
     _simulationTimer = Timer.periodic(Duration(seconds: _updateInterval), (timer) {
+      _checkEsp32Staleness();
       _tickSimulation();
     });
   }
 
+  void _checkEsp32Staleness() {
+    if (_esp32DeviceState == null) return;
+    final onlineNow = isEsp32Online;
+    if (!onlineNow && _device.status == DeviceConnectionStatus.online) {
+      _device = _device.copyWith(status: DeviceConnectionStatus.offline);
+      notifyListeners();
+    }
+  }
+
   void _tickSimulation() {
-    if (!_isMonitoring) return;
+    if (!_isMonitoring || _hasRealtimeSensorData) return;
 
     // Track previous status to detect critical transitions for alerts
     final prevCriticalCount = errorOrOfflineSensorsCount;
@@ -390,6 +637,13 @@ class SensorSimulationProvider with ChangeNotifier {
     _isUvLampOn = isOn;
 
     StorageService.saveUvLampState(isOn: isOn);
+    if (iotService != null) {
+      iotService!.setUvLampState(isOn: isOn).catchError((Object err) {
+        _firebaseError = err.toString();
+        _emitNotification('Gagal mengirim perintah Lampu UV ke Firebase.');
+        notifyListeners();
+      });
+    }
 
     final statusLabel = isOn ? 'dinyalakan (ON)' : 'dimatikan (OFF)';
     _addActivity(
@@ -555,6 +809,14 @@ class SensorSimulationProvider with ChangeNotifier {
 
   // Refresh all data
   Future<void> refreshAllData() async {
+    if (iotService != null) {
+      final snap = await iotService!.fetchLatestSensorsOnce();
+      if (snap != null) {
+        _applyRealtimeSensorSnapshot(snap);
+        _emitNotification('Data sensor realtime Firebase diperbarui.');
+        return;
+      }
+    }
     await Future.delayed(const Duration(milliseconds: 600));
     _tickSimulation();
     _addActivity(
