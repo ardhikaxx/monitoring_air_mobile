@@ -15,6 +15,7 @@ class Esp32LocalStatus {
   final int rssi;
   final bool pump1;
   final bool pump2;
+  final bool uv;
   final bool firebaseOk;
   final int firebaseCode;
   final String lastError;
@@ -31,6 +32,7 @@ class Esp32LocalStatus {
     required this.rssi,
     required this.pump1,
     required this.pump2,
+    this.uv = false,
     this.firebaseOk = false,
     this.firebaseCode = 0,
     required this.lastError,
@@ -38,17 +40,18 @@ class Esp32LocalStatus {
 
   factory Esp32LocalStatus.fromJson(Map<String, dynamic> json) {
     return Esp32LocalStatus(
-      deviceId: (json['deviceId'] ?? 'ESP32-DOIT-POMPA').toString(),
-      firmware: (json['firmware'] ?? '-').toString(),
+      deviceId: (json['deviceId'] ?? json['deviceType'] ?? 'ESP32-32S-DOIT-38PIN').toString(),
+      firmware: (json['firmware'] ?? json['firmwareVersion'] ?? '-').toString(),
       mode: (json['mode'] ?? 'AP_SETUP').toString(),
-      apSsid: (json['apSsid'] ?? 'AquaMonitor-ESP32-Setup').toString(),
+      apSsid: (json['apSsid'] ?? 'FILTER-AIR-ESP32').toString(),
       apIp: (json['apIp'] ?? '192.168.4.1').toString(),
       connected: json['connected'] == true,
       ssid: (json['ssid'] ?? '').toString(),
-      ip: (json['ip'] ?? '0.0.0.0').toString(),
+      ip: (json['ip'] ?? json['ipAddress'] ?? '0.0.0.0').toString(),
       rssi: (json['rssi'] is num) ? (json['rssi'] as num).toInt() : -100,
       pump1: json['pump1'] == true,
       pump2: json['pump2'] == true,
+      uv: json['uv'] == true,
       firebaseOk: json['firebaseOk'] == true,
       firebaseCode:
           (json['firebaseCode'] is num) ? (json['firebaseCode'] as num).toInt() : 0,
@@ -68,10 +71,10 @@ class WifiProvisionResult {
 }
 
 /// Service untuk berkomunikasi langsung dengan Access Point / WebServer lokal ESP32
-/// (default http://192.168.4.1 saat HP terhubung ke Wi-Fi "AquaMonitor-ESP32-Setup").
+/// (default http://192.168.4.1 saat HP terhubung ke Wi-Fi "FILTER-AIR-ESP32").
 class Esp32WifiProvisioningService {
   static const String defaultApBaseUrl = 'http://192.168.4.1';
-  static const String setupApSsid = 'AquaMonitor-ESP32-Setup';
+  static const String setupApSsid = 'FILTER-AIR-ESP32';
 
   final http.Client _client;
 
@@ -138,6 +141,18 @@ class Esp32WifiProvisioningService {
         )
         .timeout(const Duration(seconds: 8));
 
+    final decoded = jsonDecode(resp.body) as Map<String, dynamic>;
+    return WifiProvisionResult(
+      ok: decoded['ok'] == true && resp.statusCode >= 200 && resp.statusCode < 300,
+      message: (decoded['message'] ?? '').toString(),
+    );
+  }
+
+  Future<WifiProvisionResult> resetWifi({
+    String baseUrl = defaultApBaseUrl,
+  }) async {
+    final uri = Uri.parse('${_normalizeBaseUrl(baseUrl)}/api/reset');
+    final resp = await _client.post(uri).timeout(const Duration(seconds: 6));
     final decoded = jsonDecode(resp.body) as Map<String, dynamic>;
     return WifiProvisionResult(
       ok: decoded['ok'] == true && resp.statusCode >= 200 && resp.statusCode < 300,
