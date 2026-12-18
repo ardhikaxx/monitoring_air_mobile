@@ -223,7 +223,7 @@ class SensorGroupGaugeCard extends StatelessWidget {
       case SensorType.phOutlet:
         return sensor.currentValue.toStringAsFixed(2);
       case SensorType.flowRateInlet:
-        return sensor.currentValue.toStringAsFixed(0);
+        return sensor.currentValue.toStringAsFixed(1);
       case SensorType.temperatureInlet:
       case SensorType.temperatureOutlet:
         return sensor.currentValue.toStringAsFixed(1);
@@ -239,7 +239,7 @@ class SensorGroupGaugeCard extends StatelessWidget {
       case SensorType.phOutlet:
         return 'pH';
       case SensorType.flowRateInlet:
-        return 'L/j';
+        return 'L/m';
       case SensorType.temperatureInlet:
       case SensorType.temperatureOutlet:
         return '°C';
