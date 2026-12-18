@@ -79,7 +79,7 @@ class SensorMiniChart extends StatelessWidget {
                   Icon(Icons.timeline_rounded, size: 12, color: AppColors.textMuted),
                   SizedBox(width: 4),
                   Text(
-                    'Tren 24 Jam',
+                    'Tren Pembacaan',
                     style: TextStyle(
                       fontSize: 10,
                       fontWeight: FontWeight.w600,
@@ -120,7 +120,7 @@ class SensorMiniChart extends StatelessWidget {
                 titlesData: const FlTitlesData(show: false),
                 borderData: FlBorderData(show: false),
                 minX: 0,
-                maxX: (sample.length - 1).toDouble(),
+                maxX: sample.length <= 1 ? 1.0 : (sample.length - 1).toDouble(),
                 minY: paddedMin,
                 maxY: paddedMax,
                 lineTouchData: const LineTouchData(enabled: false),
