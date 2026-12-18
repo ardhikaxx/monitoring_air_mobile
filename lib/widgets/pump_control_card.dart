@@ -6,6 +6,8 @@ class PumpControlCard extends StatelessWidget {
   final String title;
   final String subtitle;
   final bool isOn;
+  final bool? actualHardwareState;
+  final bool isEspOnline;
   final Color accentColor;
   final IconData icon;
   final ValueChanged<bool> onChanged;
@@ -15,6 +17,8 @@ class PumpControlCard extends StatelessWidget {
     required this.title,
     required this.subtitle,
     required this.isOn,
+    this.actualHardwareState,
+    this.isEspOnline = false,
     required this.accentColor,
     required this.onChanged,
     this.icon = Icons.heat_pump_rounded,
@@ -109,21 +113,35 @@ class PumpControlCard extends StatelessWidget {
                 height: 6,
                 decoration: BoxDecoration(
                   shape: BoxShape.circle,
-                  color: isOn
-                      ? AppColors.statusNormal
-                      : AppColors.statusOffline,
+                  color: (isEspOnline &&
+                          actualHardwareState != null &&
+                          actualHardwareState != isOn)
+                      ? AppColors.statusWarning
+                      : isOn
+                          ? AppColors.statusNormal
+                          : AppColors.statusOffline,
                 ),
               ),
               const SizedBox(width: 5),
-              Text(
-                isOn ? 'Aktif • ON' : 'Mati • OFF',
-                style: TextStyle(
-                  fontSize: 11,
-                  fontWeight: FontWeight.w700,
-                  color: statusColor,
+              Expanded(
+                child: Text(
+                  (isEspOnline &&
+                          actualHardwareState != null &&
+                          actualHardwareState != isOn)
+                      ? 'Menunggu ESP32...'
+                      : (isOn ? 'Aktif • ON' : 'Mati • OFF'),
+                  style: TextStyle(
+                    fontSize: 11,
+                    fontWeight: FontWeight.w700,
+                    color: (isEspOnline &&
+                            actualHardwareState != null &&
+                            actualHardwareState != isOn)
+                        ? AppColors.statusWarning
+                        : statusColor,
+                  ),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
                 ),
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
               ),
             ],
           ),
