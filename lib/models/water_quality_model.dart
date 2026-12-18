@@ -6,6 +6,9 @@ class WaterQualityComparison {
   final double tempInlet;
   final double tempOutlet;
   final double flowRate;
+  final bool isTurbidityValid;
+  final bool isPhValid;
+  final bool isTempValid;
 
   WaterQualityComparison({
     required this.turbidityInlet,
@@ -15,11 +18,14 @@ class WaterQualityComparison {
     required this.tempInlet,
     required this.tempOutlet,
     required this.flowRate,
+    this.isTurbidityValid = true,
+    this.isPhValid = true,
+    this.isTempValid = true,
   });
 
-  // Calculate turbidity reduction percentage
+  // Calculate turbidity reduction percentage safely
   double get turbidityReductionPercent {
-    if (turbidityInlet <= 0) return 0.0;
+    if (!isTurbidityValid || turbidityInlet <= 0) return 0.0;
     final reduction = ((turbidityInlet - turbidityOutlet) / turbidityInlet) * 100;
     return reduction.clamp(0.0, 100.0);
   }
@@ -31,23 +37,23 @@ class WaterQualityComparison {
   double get tempDelta => tempOutlet - tempInlet;
 
   String get turbiditySummary {
+    if (!isTurbidityValid) {
+      return 'Data kekeruhan inlet/outlet belum valid atau sensor belum terdeteksi. Kelayakan air konsumsi tetap memerlukan uji laboratorium.';
+    }
     if (turbidityOutlet <= 5.0) {
-      return 'Kekeruhan berkurang drastis (${turbidityReductionPercent.toStringAsFixed(1)}%). Filtrasi multimedia bekerja sangat efektif.';
+      return 'Kekeruhan berkurang (${turbidityReductionPercent.toStringAsFixed(1)}%). Catatan: kelayakan air konsumsi tetap membutuhkan uji laboratorium.';
     } else if (turbidityOutlet <= 25.0) {
-      return 'Kekeruhan berkurang (${turbidityReductionPercent.toStringAsFixed(1)}%). Namun nilai outlet masih sedikit di atas ambang ideal.';
+      return 'Kekeruhan berkurang (${turbidityReductionPercent.toStringAsFixed(1)}%). Nilai outlet masih di atas ambang ideal.';
     } else {
       return 'Efisiensi penurunan kekeruhan rendah (${turbidityReductionPercent.toStringAsFixed(1)}%). Periksa media filter atau lakukan backwash.';
     }
   }
 
   String get phSummary {
-    if (phOutlet >= 6.5 && phOutlet <= 8.5) {
-      return 'Nilai pH outlet stabil pada rentang netral ($phOutlet pH), sesuai standar pengolahan air bersih.';
-    } else if (phOutlet < 6.5) {
-      return 'Nilai pH outlet cenderung asam ($phOutlet pH). Pertimbangkan penambahan media penetral asam.';
-    } else {
-      return 'Nilai pH outlet cenderung basa ($phOutlet pH).';
+    if (!isPhValid) {
+      return 'Data pH inlet/outlet belum tersedia atau sensor belum terdeteksi.';
     }
+    return 'Selisih pH outlet terhadap inlet sebesar ${phDelta >= 0 ? "+" : ""}${phDelta.toStringAsFixed(2)} pH (Outlet: ${phOutlet.toStringAsFixed(2)} pH).';
   }
 
   String get tempSummary {
