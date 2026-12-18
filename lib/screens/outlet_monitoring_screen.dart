@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 import '../core/constants/app_colors.dart';
 import '../models/sensor_model.dart';
+import '../models/sensor_reading_model.dart';
 import '../providers/sensor_simulation_provider.dart';
 import '../widgets/app_bar_header.dart';
 import '../widgets/sensor_monitoring_card.dart';
@@ -15,13 +16,36 @@ class OutletMonitoringScreen extends StatelessWidget {
     final outletSensors = provider.outletSensors;
     final quality = provider.waterQualityComparison;
 
-    final turbInletVal = provider.getSensorById('SEN-IN-TURB')?.currentValue ?? 85.0;
-    final phInletVal = provider.getSensorById('SEN-IN-PH')?.currentValue ?? 6.3;
-    final tempInletVal = provider.getSensorById('SEN-IN-TEMP')?.currentValue ?? 27.0;
+    final turbInSensor = provider.getSensorById('SEN-IN-TURB');
+    final phInSensor = provider.getSensorById('SEN-IN-PH');
+    final tempInSensor = provider.getSensorById('SEN-IN-TEMP');
 
-    final turbOutVal = provider.getSensorById('SEN-IN-OUT-TURB')?.currentValue ?? 3.0;
-    final phOutVal = provider.getSensorById('SEN-IN-OUT-PH')?.currentValue ?? 7.0;
-    final tempOutVal = provider.getSensorById('SEN-IN-OUT-TEMP')?.currentValue ?? 28.0;
+    final turbOutSensor = provider.getSensorById('SEN-IN-OUT-TURB');
+    final phOutSensor = provider.getSensorById('SEN-IN-OUT-PH');
+    final tempOutSensor = provider.getSensorById('SEN-IN-OUT-TEMP');
+
+    final turbInletVal = (turbInSensor != null && turbInSensor.status != SensorStatus.offline)
+        ? turbInSensor.currentValue
+        : null;
+    final phInletVal = (phInSensor != null && phInSensor.status != SensorStatus.offline)
+        ? phInSensor.currentValue
+        : null;
+    final tempInletVal = (tempInSensor != null && tempInSensor.status != SensorStatus.offline)
+        ? tempInSensor.currentValue
+        : null;
+
+    final turbOutText = (turbOutSensor == null || turbOutSensor.status == SensorStatus.offline)
+        ? '-- NTU'
+        : '${turbOutSensor.currentValue.toStringAsFixed(1)} NTU';
+    final phOutText = (phOutSensor == null || phOutSensor.status == SensorStatus.offline)
+        ? '-- pH'
+        : '${phOutSensor.currentValue.toStringAsFixed(2)} pH';
+    final tempOutText = (tempOutSensor == null || tempOutSensor.status == SensorStatus.offline)
+        ? '--°C'
+        : '${tempOutSensor.currentValue.toStringAsFixed(1)}°C';
+    final reductionText = quality.isTurbidityValid
+        ? '${quality.turbidityReductionPercent.toStringAsFixed(1)}% Reduksi'
+        : '--% Reduksi';
 
     return Scaffold(
       backgroundColor: AppColors.background,
@@ -95,7 +119,7 @@ class OutletMonitoringScreen extends StatelessWidget {
                             border: Border.all(color: AppColors.statusNormalBorder),
                           ),
                           child: Text(
-                            '${quality.turbidityReductionPercent.toStringAsFixed(1)}% Reduksi',
+                            reductionText,
                             style: const TextStyle(
                               fontSize: 10,
                               fontWeight: FontWeight.bold,
@@ -113,11 +137,11 @@ class OutletMonitoringScreen extends StatelessWidget {
                     // Quick Glance 3-Metric Grid
                     Row(
                       children: [
-                        _buildQuickMetric('Kekeruhan Outlet', '${turbOutVal.toStringAsFixed(1)} NTU', AppColors.techBlue),
+                        _buildQuickMetric('Kekeruhan Outlet', turbOutText, AppColors.techBlue),
                         _buildDivider(),
-                        _buildQuickMetric('pH Air Olahan', '${phOutVal.toStringAsFixed(2)} pH', AppColors.statusNormal),
+                        _buildQuickMetric('pH Air Olahan', phOutText, AppColors.statusNormal),
                         _buildDivider(),
-                        _buildQuickMetric('Suhu Air Olahan', '${tempOutVal.toStringAsFixed(1)}°C', const Color(0xFFF97316)),
+                        _buildQuickMetric('Suhu Air Olahan', tempOutText, const Color(0xFFF97316)),
                       ],
                     ),
                   ],
