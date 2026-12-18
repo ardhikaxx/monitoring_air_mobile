@@ -475,7 +475,7 @@ void main() {
     );
     expect(find.descendant(of: inletCard, matching: find.text('Debit Air')), findsOneWidget);
     expect(
-      tester.widget<Text>(find.descendant(of: inletCard, matching: find.text('20'))).style?.color,
+      tester.widget<Text>(find.descendant(of: inletCard, matching: find.text('20.0'))).style?.color,
       AppColors.accentCyan,
     );
     expect(find.descendant(of: inletCard, matching: find.text('Suhu Air')), findsOneWidget);
@@ -645,7 +645,7 @@ void main() {
     expect(debitText, findsOneWidget);
     expect(olahanText, findsOneWidget);
     expect(
-      find.text('${provider.device.flowRate.toStringAsFixed(0)} L/j'),
+      find.text('${provider.device.flowRate.toStringAsFixed(1)} L/m'),
       findsOneWidget,
     );
     expect(
@@ -679,7 +679,7 @@ void main() {
     provider.applyScenario(DemoScenario.lowFlowRate);
     await tester.pump();
     expect(
-      find.text('${provider.device.flowRate.toStringAsFixed(0)} L/j'),
+      find.text('${provider.device.flowRate.toStringAsFixed(1)} L/m'),
       findsOneWidget,
     );
     expect(provider.device.flowRate, lessThan(15.0));
