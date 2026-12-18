@@ -13,16 +13,21 @@ import 'package:monitoring_air_mobile/services/esp32_wifi_provisioning_service.d
 import 'package:monitoring_air_mobile/services/firebase_iot_service.dart';
 import 'package:monitoring_air_mobile/widgets/app_bar_header.dart';
 import 'package:monitoring_air_mobile/widgets/esp32_wifi_sheet.dart';
+import 'package:monitoring_air_mobile/widgets/sensor_mini_chart.dart';
 
 class FakeIotBackendService implements IotBackendService {
   final _pumpCtrl = StreamController<PumpControlState>.broadcast();
   final _deviceCtrl = StreamController<Esp32DeviceState>.broadcast();
+  final _sensorCtrl = StreamController<FirebaseSensorSnapshot>.broadcast();
   final _scanCtrl = StreamController<WifiScanState>.broadcast();
   final _wifiStatusCtrl = StreamController<WifiSwitchStatus>.broadcast();
   final _errorCtrl = StreamController<String>.broadcast();
 
   final List<Map<String, dynamic>> pumpCommands = [];
+  final List<bool> uvCommands = [];
   int scanRequestCount = 0;
+  int wifiResetCount = 0;
+  FirebaseSensorSnapshot? latestSnapshotToFetch;
   final List<Map<String, String>> wifiConfigsSent = [];
 
   @override
@@ -30,6 +35,23 @@ class FakeIotBackendService implements IotBackendService {
 
   @override
   Stream<Esp32DeviceState> get deviceStateStream => _deviceCtrl.stream;
+
+  @override
+  Stream<FirebaseSensorSnapshot> get sensorStream => _sensorCtrl.stream;
+
+  @override
+  Future<FirebaseSensorSnapshot?> fetchLatestSensorsOnce() async =>
+      latestSnapshotToFetch;
+
+  @override
+  Future<void> setUvLampState({required bool isOn}) async {
+    uvCommands.add(isOn);
+  }
+
+  @override
+  Future<void> requestWifiReset() async {
+    wifiResetCount++;
+  }
 
   @override
   Stream<WifiScanState> get wifiScanStream => _scanCtrl.stream;
@@ -40,8 +62,12 @@ class FakeIotBackendService implements IotBackendService {
   @override
   Stream<String> get errorStream => _errorCtrl.stream;
 
-  void emitPumps(bool p1, bool p2) {
-    _pumpCtrl.add(PumpControlState(pump1: p1, pump2: p2));
+  void emitPumps(bool p1, bool p2, {bool uv = false}) {
+    _pumpCtrl.add(PumpControlState(pump1: p1, pump2: p2, uv: uv));
+  }
+
+  void emitSensors(FirebaseSensorSnapshot snapshot) {
+    _sensorCtrl.add(snapshot);
   }
 
   void emitDevice(Esp32DeviceState state) {
@@ -59,6 +85,10 @@ class FakeIotBackendService implements IotBackendService {
 
   void emitWifiSwitchStatus(WifiSwitchStatus status) {
     _wifiStatusCtrl.add(status);
+  }
+
+  void emitError(String message) {
+    _errorCtrl.add(message);
   }
 
   @override
@@ -89,6 +119,7 @@ class FakeIotBackendService implements IotBackendService {
   void dispose() {
     _pumpCtrl.close();
     _deviceCtrl.close();
+    _sensorCtrl.close();
     _scanCtrl.close();
     _wifiStatusCtrl.close();
     _errorCtrl.close();
@@ -346,5 +377,150 @@ void main() {
     }
 
     provider.dispose();
+  });
+
+  test('Realtime Firebase sensor stream updates all sensors, statuses, flow, volume, and UV control', () async {
+    final fakeBackend = FakeIotBackendService();
+    final provider = SensorSimulationProvider(iotService: fakeBackend);
+
+    // Toggle UV Lamp sends command to Firebase controls/uv
+    provider.setUvLamp(false);
+    expect(fakeBackend.uvCommands.last, isFalse);
+
+    // Remote Firebase stream updates pump1, pump2, and uv
+    fakeBackend.emitPumps(true, false, uv: true);
+    await Future<void>.delayed(const Duration(milliseconds: 20));
+    expect(provider.isInletPumpOn, isTrue);
+    expect(provider.isOutletPumpOn, isFalse);
+    expect(provider.isUvLampOn, isTrue);
+
+    // Remote Firebase sensor snapshot with partial connected hardware
+    // (only DS18B20 Inlet + Flow connected; other sensors not_detected)
+    fakeBackend.emitSensors(
+      FirebaseSensorSnapshot(
+        inletTurbidity: 0.0,
+        inletTurbidityVoltage: 0.05,
+        inletPh: 0.0,
+        inletPhVoltage: 0.04,
+        inletTemperature: 29.4,
+        inletFlowRate: 3.6,
+        inletTotalVolume: 12.5,
+        inletTurbidityStatus: 'not_detected',
+        inletPhStatus: 'not_detected',
+        inletTemperatureStatus: 'normal',
+        inletFlowStatus: 'normal',
+        outletTurbidity: 0.0,
+        outletPh: 0.0,
+        outletTemperature: 0.0,
+        outletTurbidityStatus: 'not_detected',
+        outletPhStatus: 'not_detected',
+        outletTemperatureStatus: 'not_detected',
+        lastUpdateMs: DateTime.now().millisecondsSinceEpoch,
+      ),
+    );
+    await Future<void>.delayed(const Duration(milliseconds: 20));
+
+    expect(provider.hasRealtimeSensorData, isTrue);
+    expect(provider.getSensorById('SEN-IN-TEMP')?.currentValue, closeTo(29.4, 0.01));
+    expect(provider.getSensorById('SEN-IN-TEMP')?.status, SensorStatus.normal);
+    expect(provider.getSensorById('SEN-IN-TEMP')?.readings.length, 1);
+
+    expect(provider.getSensorById('SEN-IN-FLOW')?.currentValue, closeTo(3.6, 0.01));
+    expect(provider.device.flowRate, closeTo(3.6, 0.01));
+    expect(provider.device.totalProcessedVolume, closeTo(12.5, 0.01));
+
+    // Unconnected sensors must be marked offline with 0.0 (no fake values)
+    expect(provider.getSensorById('SEN-IN-TURB')?.status, SensorStatus.offline);
+    expect(provider.getSensorById('SEN-IN-TURB')?.currentValue, 0.0);
+    expect(provider.getSensorById('SEN-IN-OUT-TEMP')?.status, SensorStatus.offline);
+
+    // Water quality comparison safely avoids bogus reduction when turbidity is offline
+    expect(provider.waterQualityComparison.isTurbidityValid, isFalse);
+    expect(provider.waterQualityComparison.turbidityReductionPercent, 0.0);
+
+    // Wi-Fi reset forwards to IoT backend
+    final resetOk = await provider.requestEsp32WifiReset();
+    expect(resetOk, isTrue);
+    expect(fakeBackend.wifiResetCount, 1);
+
+    provider.dispose();
+  });
+
+  test('Sensor /sensors 401 error persists across device heartbeats until real sensors arrive', () async {
+    final fakeBackend = FakeIotBackendService();
+    final provider = SensorSimulationProvider(iotService: fakeBackend);
+
+    fakeBackend.emitError(
+      'Akses node /sensors ditolak (permission-denied). Tambahkan izin "sensors" di Firebase Console > Realtime Database > Rules.',
+    );
+    await Future<void>.delayed(const Duration(milliseconds: 20));
+    expect(provider.firebaseError, contains('/sensors'));
+
+    // Healthy /device heartbeat with sensorsHttpCode 401 must NOT erase the /sensors error
+    fakeBackend.emitDevice(
+      Esp32DeviceState(
+        online: true,
+        deviceId: 'ESP32-32S-DOIT-38PIN',
+        ssid: 'BPN-BONDOWOSO',
+        ip: '192.168.1.236',
+        rssi: -65,
+        uptimeSec: 120,
+        pump1Actual: false,
+        pump2Actual: false,
+        uvActual: false,
+        sensorsHttpCode: 401,
+        firmware: '3.2.0',
+        lastSeenMs: DateTime.now().millisecondsSinceEpoch,
+      ),
+    );
+    await Future<void>.delayed(const Duration(milliseconds: 20));
+    expect(provider.firebaseError, contains('401'));
+
+    // Once real /sensors data arrives, error clears
+    fakeBackend.emitSensors(
+      FirebaseSensorSnapshot(
+        inletTurbidity: 12.0,
+        inletPh: 7.1,
+        inletTemperature: 28.0,
+        inletFlowRate: 2.5,
+        inletTotalVolume: 5.0,
+        inletTurbidityStatus: 'normal',
+        inletPhStatus: 'normal',
+        inletTemperatureStatus: 'normal',
+        inletFlowStatus: 'normal',
+        outletTurbidity: 2.0,
+        outletPh: 7.2,
+        outletTemperature: 27.8,
+        outletTurbidityStatus: 'normal',
+        outletPhStatus: 'normal',
+        outletTemperatureStatus: 'normal',
+        lastUpdateMs: DateTime.now().millisecondsSinceEpoch,
+      ),
+    );
+    await Future<void>.delayed(const Duration(milliseconds: 20));
+    expect(provider.firebaseError, isNull);
+
+    provider.dispose();
+  });
+
+  testWidgets('SensorMiniChart renders cleanly with a single realtime reading', (WidgetTester tester) async {
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: SensorMiniChart(
+            readings: [
+              SensorReadingModel(
+                timestamp: DateTime.now(),
+                value: 28.5,
+                status: SensorStatus.normal,
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+    expect(find.byType(SensorMiniChart), findsOneWidget);
+    expect(find.text('Tren Pembacaan'), findsOneWidget);
   });
 }
