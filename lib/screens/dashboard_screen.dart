@@ -44,6 +44,39 @@ class DashboardScreen extends StatelessWidget {
               // 1. Interactive 3D Filter Multimedia Viewer with Side Vertical HUD Pills
               _build3dHeroSection(provider),
 
+              if (provider.firebaseError != null) ...[
+                const SizedBox(height: 6),
+                Container(
+                  width: double.infinity,
+                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                  decoration: BoxDecoration(
+                    color: AppColors.statusCriticalBg,
+                    borderRadius: BorderRadius.circular(12),
+                    border: Border.all(color: AppColors.statusCriticalBorder),
+                  ),
+                  child: Row(
+                    children: [
+                      const Icon(
+                        Icons.cloud_off_rounded,
+                        size: 16,
+                        color: AppColors.statusCritical,
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Text(
+                          provider.firebaseError!,
+                          style: const TextStyle(
+                            fontSize: 11,
+                            fontWeight: FontWeight.w600,
+                            color: AppColors.statusCritical,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+
               const SizedBox(height: 4),
 
               // 3. Water Pump ON/OFF Control Cards
@@ -52,8 +85,10 @@ class DashboardScreen extends StatelessWidget {
                   Expanded(
                     child: PumpControlCard(
                       title: 'Pompa Inlet',
-                      subtitle: 'Pompa 1 • Relay P16',
+                      subtitle: 'Pompa 1 • Relay GPIO25',
                       isOn: provider.isInletPumpOn,
+                      actualHardwareState: provider.esp32DeviceState?.pump1Actual,
+                      isEspOnline: provider.isEsp32Online,
                       accentColor: AppColors.rawWater,
                       onChanged: provider.setInletPump,
                     ),
@@ -62,8 +97,10 @@ class DashboardScreen extends StatelessWidget {
                   Expanded(
                     child: PumpControlCard(
                       title: 'Pompa Outlet',
-                      subtitle: 'Pompa 2 • Relay P17',
+                      subtitle: 'Pompa 2 • Relay GPIO26',
                       isOn: provider.isOutletPumpOn,
+                      actualHardwareState: provider.esp32DeviceState?.pump2Actual,
+                      isEspOnline: provider.isEsp32Online,
                       accentColor: AppColors.techBlue,
                       onChanged: provider.setOutletPump,
                     ),
@@ -76,6 +113,8 @@ class DashboardScreen extends StatelessWidget {
               // 3. UV Lamp ON/OFF Control Card
               UvLampControlCard(
                 isOn: provider.isUvLampOn,
+                actualHardwareState: provider.esp32DeviceState?.uvActual,
+                isEspOnline: provider.isEsp32Online,
                 onChanged: provider.setUvLamp,
               ),
 
@@ -113,9 +152,11 @@ class DashboardScreen extends StatelessWidget {
 
   Widget _build3dHeroSection(SensorSimulationProvider provider) {
     final flowText =
-        '${provider.waterQualityComparison.flowRate.toStringAsFixed(0)} L/j';
-    final volumeText =
-        '${provider.device.totalProcessedVolume.toStringAsFixed(0)} L';
+        '${provider.waterQualityComparison.flowRate.toStringAsFixed(1)} L/m';
+    final vol = provider.device.totalProcessedVolume;
+    final volumeText = vol < 100
+        ? '${vol.toStringAsFixed(1)} L'
+        : '${vol.toStringAsFixed(0)} L';
 
     return Stack(
       alignment: Alignment.center,
