@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 import '../core/constants/app_colors.dart';
+import '../models/sensor_reading_model.dart';
 import '../providers/sensor_simulation_provider.dart';
 import '../widgets/app_bar_header.dart';
 import '../widgets/sensor_monitoring_card.dart';
@@ -13,10 +14,23 @@ class InletMonitoringScreen extends StatelessWidget {
     final provider = context.watch<SensorSimulationProvider>();
     final inletSensors = provider.inletSensors;
 
-    final turb = provider.getSensorById('SEN-IN-TURB')?.currentValue ?? 85.0;
-    final ph = provider.getSensorById('SEN-IN-PH')?.currentValue ?? 6.3;
-    final flow = provider.getSensorById('SEN-IN-FLOW')?.currentValue ?? 20.0;
-    final temp = provider.getSensorById('SEN-IN-TEMP')?.currentValue ?? 27.0;
+    final turbSensor = provider.getSensorById('SEN-IN-TURB');
+    final phSensor = provider.getSensorById('SEN-IN-PH');
+    final flowSensor = provider.getSensorById('SEN-IN-FLOW');
+    final tempSensor = provider.getSensorById('SEN-IN-TEMP');
+
+    final turbText = (turbSensor == null || turbSensor.status == SensorStatus.offline)
+        ? '-- NTU'
+        : '${turbSensor.currentValue.toStringAsFixed(1)} NTU';
+    final phText = (phSensor == null || phSensor.status == SensorStatus.offline)
+        ? '-- pH'
+        : '${phSensor.currentValue.toStringAsFixed(2)} pH';
+    final flowText = (flowSensor == null || flowSensor.status == SensorStatus.offline)
+        ? '-- L/m'
+        : '${flowSensor.currentValue.toStringAsFixed(1)} L/m';
+    final tempText = (tempSensor == null || tempSensor.status == SensorStatus.offline)
+        ? '--°C'
+        : '${tempSensor.currentValue.toStringAsFixed(1)}°C';
 
     return Scaffold(
       backgroundColor: AppColors.background,
@@ -108,13 +122,13 @@ class InletMonitoringScreen extends StatelessWidget {
                     // Quick Glance 4-Metric Grid
                     Row(
                       children: [
-                        _buildQuickMetric('Kekeruhan', '${turb.toStringAsFixed(1)} NTU', AppColors.rawWater),
+                        _buildQuickMetric('Kekeruhan', turbText, AppColors.rawWater),
                         _buildDivider(),
-                        _buildQuickMetric('Derajat pH', '${ph.toStringAsFixed(2)} pH', AppColors.statusNormal),
+                        _buildQuickMetric('Derajat pH', phText, AppColors.statusNormal),
                         _buildDivider(),
-                        _buildQuickMetric('Debit Air', '${flow.toStringAsFixed(0)} L/j', AppColors.accentCyan),
+                        _buildQuickMetric('Debit Air', flowText, AppColors.accentCyan),
                         _buildDivider(),
-                        _buildQuickMetric('Suhu Air', '${temp.toStringAsFixed(1)}°C', const Color(0xFFF97316)),
+                        _buildQuickMetric('Suhu Air', tempText, const Color(0xFFF97316)),
                       ],
                     ),
                   ],
