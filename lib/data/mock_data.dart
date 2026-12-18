@@ -31,13 +31,13 @@ class MockData {
   }
 
   static DeviceModel get initialDevice => DeviceModel(
-        name: 'ESP32-WROOM-32 WaterStation',
-        deviceId: 'AQM-ESP32-9021',
+        name: 'ESP32-32S DOIT Filter Air IoT',
+        deviceId: 'ESP32-32S-DOIT-38PIN',
         status: DeviceConnectionStatus.online,
         ipAddress: '192.168.1.145',
-        wifiSsid: 'AquaNet_IoT_Industrial',
+        wifiSsid: 'FILTER-AIR-ESP32',
         wifiRssi: -62, // ~76% strength
-        firmwareVersion: 'v2.4.1-rc3',
+        firmwareVersion: 'v3.1.0',
         uptime: const Duration(days: 3, hours: 14, minutes: 22, seconds: 40),
         lastSync: DateTime.now(),
         flowRate: 20.0,
@@ -60,8 +60,8 @@ class MockData {
         status: SensorStatus.warning, // River water is naturally turbid (> 50 NTU)
         minThreshold: 0.0,
         maxThreshold: 50.0,
-        hardwareSpec: 'DFRobot Gravity Turbidity Sensor V1.0 (Optik)',
-        pinConnection: 'ESP32 GPIO 34 (ADC1_CH6)',
+        hardwareSpec: 'Sensor Turbidity Optik (Analog ADC1)',
+        pinConnection: 'ESP32 GPIO36 (VP / ADC1_CH0)',
         description: 'Mengukur tingkat kekeruhan air sungai (air baku) sebelum masuk ke tangki sedimentasi dan filter multimedia.',
         readings: _generateHistory(
           85.0,
@@ -89,8 +89,8 @@ class MockData {
         status: SensorStatus.warning, // Slightly acidic 6.3
         minThreshold: 6.5,
         maxThreshold: 8.5,
-        hardwareSpec: 'Analog pH Meter Pro Kit (E-201-C BNC Probe)',
-        pinConnection: 'ESP32 GPIO 35 (ADC1_CH7)',
+        hardwareSpec: 'PH-4502C Analog pH Meter + BNC Probe',
+        pinConnection: 'ESP32 GPIO39 (VN / ADC1_CH3)',
         description: 'Memantau tingkat keasaman atau kebasaan air sungai sebelum melewati penetralan dan filtrasi multimedia.',
         readings: _generateHistory(
           6.3,
@@ -112,14 +112,14 @@ class MockData {
         name: 'Sensor Flow Rate Inlet',
         type: SensorType.flowRateInlet,
         location: SensorLocation.inlet,
-        unit: 'L/jam',
+        unit: 'L/m',
         currentValue: 20.0,
         lastUpdated: now,
-        status: SensorStatus.normal, // Matches 20 L/jam system capacity
+        status: SensorStatus.normal, // Matches 20 L/m nominal scale
         minThreshold: 15.0,
         maxThreshold: 25.0,
         hardwareSpec: 'YF-S201 Hall Effect Flow Sensor (G1/2)',
-        pinConnection: 'ESP32 GPIO 19 (Pulse Counter)',
+        pinConnection: 'ESP32 GPIO27 (Pulse Interrupt)',
         description: 'Mengukur debit volume aliran air yang dipompa dari sumber sungai menuju ke dalam sistem instalasi penjernihan.',
         readings: _generateHistory(
           20.0,
@@ -147,8 +147,8 @@ class MockData {
         status: SensorStatus.normal,
         minThreshold: 20.0,
         maxThreshold: 32.0,
-        hardwareSpec: 'Dallas DS18B20 Waterproof Stainless Probe (1-Wire)',
-        pinConnection: 'ESP32 GPIO 4 (OneWire Bus)',
+        hardwareSpec: 'Dallas DS18B20 Waterproof Probe (1-Wire)',
+        pinConnection: 'ESP32 GPIO4 (OneWire Bus • ROM INLET)',
         description: 'Mencatat temperatur air sungai sebelum perlakuan fisik dan kimia pada media filter.',
         readings: _generateHistory(
           27.0,
@@ -176,8 +176,8 @@ class MockData {
         status: SensorStatus.normal, // < 5 NTU is crystal clear
         minThreshold: 0.0,
         maxThreshold: 5.0,
-        hardwareSpec: 'DFRobot High Precision Turbidity Sensor V2.0',
-        pinConnection: 'ESP32 GPIO 32 (ADC1_CH4)',
+        hardwareSpec: 'Sensor Turbidity Optik (Analog ADC1)',
+        pinConnection: 'ESP32 GPIO34 (ADC1_CH6)',
         description: 'Memantau kejernihan air setelah melewati sedimentasi, filter pasir silika, karbon aktif, zeolit, dan disinfeksi UV.',
         readings: _generateHistory(
           3.0,
@@ -205,8 +205,8 @@ class MockData {
         status: SensorStatus.normal, // Neutral 7.0
         minThreshold: 6.5,
         maxThreshold: 8.5,
-        hardwareSpec: 'Industrial Grade BNC Glass pH Electrode Probe',
-        pinConnection: 'ESP32 GPIO 33 (ADC1_CH5)',
+        hardwareSpec: 'PH-4502C Analog pH Meter + BNC Probe',
+        pinConnection: 'ESP32 GPIO35 (ADC1_CH7)',
         description: 'Memastikan nilai pH air hasil filtrasi telah stabil pada batas netral yang aman untuk digunakan.',
         readings: _generateHistory(
           7.0,
@@ -234,8 +234,8 @@ class MockData {
         status: SensorStatus.normal,
         minThreshold: 20.0,
         maxThreshold: 32.0,
-        hardwareSpec: 'Dallas DS18B20 Waterproof Probe (1-Wire Stainless)',
-        pinConnection: 'ESP32 GPIO 4 (OneWire Sub-address)',
+        hardwareSpec: 'Dallas DS18B20 Waterproof Probe (1-Wire)',
+        pinConnection: 'ESP32 GPIO4 (OneWire Bus • ROM OUTLET)',
         description: 'Mengukur temperatur air hasil akhir pasca pemaparan lampu ultraviolet dan tabung penampungan bersih.',
         readings: _generateHistory(
           28.0,
