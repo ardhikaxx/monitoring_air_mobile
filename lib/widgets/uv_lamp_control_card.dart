@@ -6,14 +6,18 @@ class UvLampControlCard extends StatelessWidget {
   final String title;
   final String subtitle;
   final bool isOn;
+  final bool? actualHardwareState;
+  final bool isEspOnline;
   final Color accentColor;
   final ValueChanged<bool> onChanged;
 
   const UvLampControlCard({
     super.key,
     this.title = 'Lampu UV',
-    this.subtitle = 'Sterilisasi & Disinfeksi Air',
+    this.subtitle = 'MOSFET GPIO18 • Jangan tatap langsung sinar UV',
     required this.isOn,
+    this.actualHardwareState,
+    this.isEspOnline = false,
     this.accentColor = AppColors.uvPurple,
     required this.onChanged,
   });
@@ -90,21 +94,35 @@ class UvLampControlCard extends StatelessWidget {
                       height: 6,
                       decoration: BoxDecoration(
                         shape: BoxShape.circle,
-                        color: isOn
-                            ? AppColors.statusNormal
-                            : AppColors.statusOffline,
+                        color: (isEspOnline &&
+                                actualHardwareState != null &&
+                                actualHardwareState != isOn)
+                            ? AppColors.statusWarning
+                            : isOn
+                                ? AppColors.statusNormal
+                                : AppColors.statusOffline,
                       ),
                     ),
                     const SizedBox(width: 5),
-                    Text(
-                      isOn ? 'Aktif • ON' : 'Mati • OFF',
-                      style: TextStyle(
-                        fontSize: 11,
-                        fontWeight: FontWeight.w700,
-                        color: statusColor,
+                    Expanded(
+                      child: Text(
+                        (isEspOnline &&
+                                actualHardwareState != null &&
+                                actualHardwareState != isOn)
+                            ? 'Menunggu ESP32...'
+                            : (isOn ? 'Aktif • ON' : 'Mati • OFF'),
+                        style: TextStyle(
+                          fontSize: 11,
+                          fontWeight: FontWeight.w700,
+                          color: (isEspOnline &&
+                                  actualHardwareState != null &&
+                                  actualHardwareState != isOn)
+                              ? AppColors.statusWarning
+                              : statusColor,
+                        ),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
                       ),
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
                     ),
                   ],
                 ),
