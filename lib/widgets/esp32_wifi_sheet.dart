@@ -181,6 +181,47 @@ class _Esp32WifiSheetState extends State<Esp32WifiSheet> {
     }
   }
 
+  Future<void> _resetEsp32Wifi() async {
+    setState(() {
+      _isSending = true;
+      _feedbackMessage = null;
+      _feedbackIsError = false;
+    });
+    if (_selectedMode == 0) {
+      final provider = context.read<SensorSimulationProvider>();
+      final ok = await provider.requestEsp32WifiReset();
+      if (!mounted) return;
+      setState(() {
+        _isSending = false;
+        _feedbackMessage = ok
+            ? 'Perintah reset Wi-Fi dikirim. ESP32 akan memancarkan hotspot "${Esp32WifiProvisioningService.setupApSsid}".'
+            : (provider.firebaseError ?? 'Gagal mengirim perintah reset Wi-Fi.');
+        _feedbackIsError = !ok;
+      });
+    } else {
+      try {
+        final res = await _provisioningService.resetWifi(
+          baseUrl: _baseUrlCtrl.text.trim(),
+        );
+        if (!mounted) return;
+        setState(() {
+          _isSending = false;
+          _feedbackMessage = res.message.isNotEmpty
+              ? res.message
+              : 'Konfigurasi Wi-Fi ESP32 berhasil direset.';
+          _feedbackIsError = !res.ok;
+        });
+      } catch (_) {
+        if (!mounted) return;
+        setState(() {
+          _isSending = false;
+          _feedbackMessage = 'Gagal mereset Wi-Fi ESP32 melalui AP lokal.';
+          _feedbackIsError = true;
+        });
+      }
+    }
+  }
+
   Future<void> _pollLocalConnectionResult(String baseUrl, String targetSsid) async {
     for (int i = 0; i < 10; i++) {
       await Future.delayed(const Duration(seconds: 2));
@@ -296,7 +337,7 @@ class _Esp32WifiSheetState extends State<Esp32WifiSheet> {
                         ),
                       ),
                       Text(
-                        'ESP-32S DOIT • Kontrol Relay Pompa 1 (P16) & Pompa 2 (P17)',
+                        'ESP-32S DOIT 38-Pin • Pompa 1 (GPIO25), Pompa 2 (GPIO26), UV (GPIO18)',
                         style: TextStyle(fontSize: 10, color: AppColors.textMuted),
                       ),
                     ],
@@ -642,6 +683,18 @@ class _Esp32WifiSheetState extends State<Esp32WifiSheet> {
                 ),
               ),
             ),
+            const SizedBox(height: 6),
+            SizedBox(
+              width: double.infinity,
+              child: TextButton.icon(
+                onPressed: _isSending ? null : _resetEsp32Wifi,
+                icon: const Icon(Icons.restart_alt_rounded, size: 16, color: AppColors.statusCritical),
+                label: const Text(
+                  'Reset Konfigurasi Wi-Fi ESP32 (Kembali ke Hotspot AP)',
+                  style: TextStyle(fontSize: 11, color: AppColors.statusCritical),
+                ),
+              ),
+            ),
           ],
         ),
       ),
@@ -713,8 +766,9 @@ class _Esp32WifiSheetState extends State<Esp32WifiSheet> {
           ),
           const SizedBox(height: 3),
           Text(
-            'Relay P16 (Pompa 1): ${provider.isInletPumpOn ? "ON" : "OFF"}  •  '
-            'Relay P17 (Pompa 2): ${provider.isOutletPumpOn ? "ON" : "OFF"}',
+            'P1 (GPIO25): ${provider.isInletPumpOn ? "ON" : "OFF"}  •  '
+            'P2 (GPIO26): ${provider.isOutletPumpOn ? "ON" : "OFF"}  •  '
+            'UV (GPIO18): ${provider.isUvLampOn ? "ON" : "OFF"}',
             style: const TextStyle(
               fontSize: 10,
               fontWeight: FontWeight.w600,
