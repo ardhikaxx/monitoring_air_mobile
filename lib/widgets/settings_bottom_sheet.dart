@@ -353,7 +353,7 @@ class _SettingsBottomSheetState extends State<SettingsBottomSheet> {
                           child: _buildField(
                             controller: _flowMinCtrl,
                             label: 'Min Flow Rate',
-                            suffix: 'L/jam',
+                            suffix: 'L/m',
                             validator: (v) {
                               final n = double.tryParse(v ?? '');
                               if (n == null || n < 0) return 'Nilai valid';
@@ -366,7 +366,7 @@ class _SettingsBottomSheetState extends State<SettingsBottomSheet> {
                           child: _buildField(
                             controller: _flowMaxCtrl,
                             label: 'Maks Flow Rate',
-                            suffix: 'L/jam',
+                            suffix: 'L/m',
                             validator: (v) {
                               final n = double.tryParse(v ?? '');
                               if (n == null || n <= 0) return 'Nilai valid';
