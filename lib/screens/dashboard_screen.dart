@@ -21,12 +21,19 @@ class DashboardScreen extends StatelessWidget {
   Widget build(BuildContext context) {
     final provider = context.watch<SensorSimulationProvider>();
 
+    final String subtitleText = provider.hasIotBackend
+        ? (provider.isEsp32Online
+            ? 'Live • ${DateFormatter.formatShortTime(provider.device.lastSync)} WIB'
+            : (provider.hasRealtimeSensorData
+                ? 'ESP32 Offline • Data terakhir ${DateFormatter.formatShortTime(provider.device.lastSync)} WIB'
+                : 'Simulasi • Menunggu ESP32 online'))
+        : 'Pembaruan ${DateFormatter.formatShortTime(provider.device.lastSync)} WIB';
+
     return Scaffold(
       backgroundColor: AppColors.background,
       appBar: AppBarHeader(
         title: 'Dashboard Monitoring',
-        subtitle:
-            'Pembaruan ${DateFormatter.formatShortTime(provider.device.lastSync)} WIB',
+        subtitle: subtitleText,
       ),
       body: RefreshIndicator(
         color: AppColors.techBlue,
@@ -44,36 +51,64 @@ class DashboardScreen extends StatelessWidget {
               // 1. Interactive 3D Filter Multimedia Viewer with Side Vertical HUD Pills
               _build3dHeroSection(provider),
 
+              if (provider.hasIotBackend && !provider.isBackendConnected) ...[
+                const SizedBox(height: 6),
+                _buildStatusBanner(
+                  icon: Icons.signal_wifi_off_rounded,
+                  message: 'Koneksi HP ke Firebase terputus. Perintah akan tertunda sampai internet kembali.',
+                  isCritical: true,
+                ),
+              ] else if (provider.isFailSafeActive && provider.isEsp32Online) ...[
+                const SizedBox(height: 6),
+                _buildStatusBanner(
+                  icon: Icons.warning_amber_rounded,
+                  message: 'Fail-safe ESP32 aktif: semua pompa & lampu UV dimatikan otomatis karena koneksi sempat terputus.',
+                  isCritical: true,
+                ),
+              ] else if (provider.hasIotBackend &&
+                  provider.isEsp32Online &&
+                  provider.esp32DeviceState?.controlsReady == false) ...[
+                const SizedBox(height: 6),
+                _buildStatusBanner(
+                  icon: Icons.sync_rounded,
+                  message: 'ESP32 baru menyala dan sedang menyinkronkan status awal kontrol...',
+                  isCritical: false,
+                ),
+              ] else if (provider.hasIotBackend &&
+                  provider.isEsp32Online &&
+                  provider.esp32DeviceState?.sseConnected == false) ...[
+                const SizedBox(height: 6),
+                _buildStatusBanner(
+                  icon: Icons.sync_rounded,
+                  message: 'Mode polling cadangan aktif (SSE ESP32 sedang menyambung ulang). Respon kontrol ~2 detik.',
+                  isCritical: false,
+                ),
+              ] else if (provider.hasIotBackend &&
+                  provider.isEsp32Online &&
+                  provider.isSensorDataStale) ...[
+                const SizedBox(height: 6),
+                _buildStatusBanner(
+                  icon: Icons.schedule_rounded,
+                  message: 'Data sensor belum diperbarui >15 detik. Periksa pembacaan / pengiriman /sensors pada ESP32.',
+                  isCritical: false,
+                ),
+              ] else if (provider.hasIotBackend &&
+                  !provider.isEsp32Online &&
+                  provider.hasRealtimeSensorData) ...[
+                const SizedBox(height: 6),
+                _buildStatusBanner(
+                  icon: Icons.cloud_queue_rounded,
+                  message: 'ESP32 offline. Nilai sensor di bawah adalah pembacaan terakhir dari Firebase.',
+                  isCritical: false,
+                ),
+              ],
+
               if (provider.firebaseError != null) ...[
                 const SizedBox(height: 6),
-                Container(
-                  width: double.infinity,
-                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-                  decoration: BoxDecoration(
-                    color: AppColors.statusCriticalBg,
-                    borderRadius: BorderRadius.circular(12),
-                    border: Border.all(color: AppColors.statusCriticalBorder),
-                  ),
-                  child: Row(
-                    children: [
-                      const Icon(
-                        Icons.cloud_off_rounded,
-                        size: 16,
-                        color: AppColors.statusCritical,
-                      ),
-                      const SizedBox(width: 8),
-                      Expanded(
-                        child: Text(
-                          provider.firebaseError!,
-                          style: const TextStyle(
-                            fontSize: 11,
-                            fontWeight: FontWeight.w600,
-                            color: AppColors.statusCritical,
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
+                _buildStatusBanner(
+                  icon: Icons.cloud_off_rounded,
+                  message: provider.firebaseError!,
+                  isCritical: true,
                 ),
               ],
 
@@ -89,6 +124,7 @@ class DashboardScreen extends StatelessWidget {
                       isOn: provider.isInletPumpOn,
                       actualHardwareState: provider.esp32DeviceState?.pump1Actual,
                       isEspOnline: provider.isEsp32Online,
+                      syncState: provider.inletPumpSyncState,
                       accentColor: AppColors.rawWater,
                       onChanged: provider.setInletPump,
                     ),
@@ -101,6 +137,7 @@ class DashboardScreen extends StatelessWidget {
                       isOn: provider.isOutletPumpOn,
                       actualHardwareState: provider.esp32DeviceState?.pump2Actual,
                       isEspOnline: provider.isEsp32Online,
+                      syncState: provider.outletPumpSyncState,
                       accentColor: AppColors.techBlue,
                       onChanged: provider.setOutletPump,
                     ),
@@ -115,6 +152,7 @@ class DashboardScreen extends StatelessWidget {
                 isOn: provider.isUvLampOn,
                 actualHardwareState: provider.esp32DeviceState?.uvActual,
                 isEspOnline: provider.isEsp32Online,
+                syncState: provider.uvLampSyncState,
                 onChanged: provider.setUvLamp,
               ),
 
@@ -146,6 +184,43 @@ class DashboardScreen extends StatelessWidget {
             ],
           ),
         ),
+      ),
+    );
+  }
+
+  Widget _buildStatusBanner({
+    required IconData icon,
+    required String message,
+    required bool isCritical,
+  }) {
+    final bg = isCritical ? AppColors.statusCriticalBg : AppColors.statusWarningBg;
+    final border =
+        isCritical ? AppColors.statusCriticalBorder : AppColors.statusWarningBorder;
+    final color = isCritical ? AppColors.statusCritical : AppColors.statusWarning;
+
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+      decoration: BoxDecoration(
+        color: bg,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: border),
+      ),
+      child: Row(
+        children: [
+          Icon(icon, size: 16, color: color),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Text(
+              message,
+              style: TextStyle(
+                fontSize: 11,
+                fontWeight: FontWeight.w600,
+                color: color,
+              ),
+            ),
+          ),
+        ],
       ),
     );
   }
