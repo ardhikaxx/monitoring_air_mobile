@@ -249,6 +249,24 @@ class SensorMonitoringCard extends StatelessWidget {
 
   Widget _buildComparisonTag(SensorModel sensor, double inletVal) {
     if (sensor.type == SensorType.turbidityOutlet) {
+      if (inletVal <= 0) {
+        return Container(
+          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+          decoration: BoxDecoration(
+            color: AppColors.background,
+            borderRadius: BorderRadius.circular(6),
+            border: Border.all(color: AppColors.borderLight),
+          ),
+          child: const Text(
+            'Reduksi --% (Inlet 0 NTU)',
+            style: TextStyle(
+              fontSize: 10,
+              fontWeight: FontWeight.bold,
+              color: AppColors.textSecondary,
+            ),
+          ),
+        );
+      }
       final reduction = ((inletVal - sensor.currentValue) / inletVal * 100).clamp(0, 100);
       return Container(
         padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
