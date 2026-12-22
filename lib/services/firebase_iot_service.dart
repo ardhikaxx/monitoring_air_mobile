@@ -88,6 +88,15 @@ class FirebaseSensorSnapshot {
   }
 }
 
+enum ActuatorSyncState {
+  synced,
+  waitingFirebase,
+  waitingEsp32,
+  espTimeout,
+  espOffline,
+  failSafe,
+}
+
 class Esp32DeviceState {
   final bool online;
   final String deviceId;
@@ -99,6 +108,11 @@ class Esp32DeviceState {
   final bool pump2Actual;
   final bool uvActual;
   final int sensorsHttpCode;
+  final bool? sseConnected;
+  final bool controlsReady;
+  final bool failSafeActive;
+  final int freeHeap;
+  final int lastControlAgeSec;
   final String firmware;
   final int lastSeenMs;
 
@@ -113,11 +127,16 @@ class Esp32DeviceState {
     required this.pump2Actual,
     this.uvActual = false,
     this.sensorsHttpCode = 0,
+    this.sseConnected,
+    this.controlsReady = true,
+    this.failSafeActive = false,
+    this.freeHeap = 0,
+    this.lastControlAgeSec = 0,
     required this.firmware,
     required this.lastSeenMs,
   });
 
-  bool isFreshAt(int nowMs, {int maxStaleMs = 30000}) {
+  bool isFreshAt(int nowMs, {int maxStaleMs = 25000}) {
     if (!online || lastSeenMs <= 0) return false;
     return (nowMs - lastSeenMs) <= maxStaleMs;
   }
@@ -180,6 +199,8 @@ abstract class IotBackendService {
   Stream<FirebaseSensorSnapshot> get sensorStream => const Stream.empty();
   Stream<WifiScanState> get wifiScanStream;
   Stream<WifiSwitchStatus> get wifiSwitchStatusStream;
+  Stream<bool> get backendConnectedStream => const Stream.empty();
+  Stream<int> get serverTimeOffsetStream => const Stream.empty();
   Stream<String> get errorStream;
 
   Future<void> initialize();
@@ -204,6 +225,8 @@ class FirebaseIotService implements IotBackendService {
   final _sensorCtrl = StreamController<FirebaseSensorSnapshot>.broadcast();
   final _scanCtrl = StreamController<WifiScanState>.broadcast();
   final _wifiStatusCtrl = StreamController<WifiSwitchStatus>.broadcast();
+  final _connectedCtrl = StreamController<bool>.broadcast();
+  final _timeOffsetCtrl = StreamController<int>.broadcast();
   final _errorCtrl = StreamController<String>.broadcast();
 
   bool _initialized = false;
@@ -233,12 +256,36 @@ class FirebaseIotService implements IotBackendService {
   Stream<WifiSwitchStatus> get wifiSwitchStatusStream => _wifiStatusCtrl.stream;
 
   @override
+  Stream<bool> get backendConnectedStream => _connectedCtrl.stream;
+
+  @override
+  Stream<int> get serverTimeOffsetStream => _timeOffsetCtrl.stream;
+
+  @override
   Stream<String> get errorStream => _errorCtrl.stream;
 
   @override
   Future<void> initialize() async {
     if (_initialized || _disposed) return;
     _initialized = true;
+
+    _subscriptions.add(
+      _db.ref('.info/connected').onValue.listen((event) {
+        final connected = event.snapshot.value == true;
+        if (!_connectedCtrl.isClosed) {
+          _connectedCtrl.add(connected);
+        }
+      }),
+    );
+
+    _subscriptions.add(
+      _db.ref('.info/serverTimeOffset').onValue.listen((event) {
+        final val = event.snapshot.value;
+        if (val is num && !_timeOffsetCtrl.isClosed) {
+          _timeOffsetCtrl.add(val.toInt());
+        }
+      }),
+    );
 
     _subscriptions.add(
       _db.ref('controls').onValue.listen(
@@ -285,6 +332,19 @@ class FirebaseIotService implements IotBackendService {
                 uvActual: uvActual,
                 sensorsHttpCode: (val['sensorsHttpCode'] is num)
                     ? (val['sensorsHttpCode'] as num).toInt()
+                    : 0,
+                sseConnected: val.containsKey('sseConnected')
+                    ? val['sseConnected'] == true
+                    : null,
+                controlsReady: val.containsKey('controlsReady')
+                    ? val['controlsReady'] == true
+                    : true,
+                failSafeActive: val['failSafeActive'] == true,
+                freeHeap: (val['freeHeap'] is num)
+                    ? (val['freeHeap'] as num).toInt()
+                    : 0,
+                lastControlAgeSec: (val['lastControlAgeSec'] is num)
+                    ? (val['lastControlAgeSec'] as num).toInt()
                     : 0,
                 firmware: (val['firmwareVersion'] ?? val['firmware'] ?? '-').toString(),
                 lastSeenMs: lastSeen,
@@ -379,9 +439,9 @@ class FirebaseIotService implements IotBackendService {
   Future<void> setPumpState({required int pumpNumber, required bool isOn}) async {
     final key = pumpNumber == 1 ? 'pump1' : 'pump2';
     try {
-      await _db.ref('controls/$key').set(isOn);
+      await _db.ref('controls/$key').set(isOn).timeout(const Duration(seconds: 8));
     } catch (e) {
-      _emitError(e);
+      _emitError(e, node: 'controls');
       rethrow;
     }
   }
@@ -389,9 +449,9 @@ class FirebaseIotService implements IotBackendService {
   @override
   Future<void> setUvLampState({required bool isOn}) async {
     try {
-      await _db.ref('controls/uv').set(isOn);
+      await _db.ref('controls/uv').set(isOn).timeout(const Duration(seconds: 8));
     } catch (e) {
-      _emitError(e);
+      _emitError(e, node: 'controls');
       rethrow;
     }
   }
@@ -459,6 +519,8 @@ class FirebaseIotService implements IotBackendService {
     _sensorCtrl.close();
     _scanCtrl.close();
     _wifiStatusCtrl.close();
+    _connectedCtrl.close();
+    _timeOffsetCtrl.close();
     _errorCtrl.close();
   }
 }
