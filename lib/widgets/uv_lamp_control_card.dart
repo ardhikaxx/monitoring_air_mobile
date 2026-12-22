@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 import '../core/constants/app_colors.dart';
+import '../services/firebase_iot_service.dart';
 
 /// Dashboard card for toggling the UV disinfection lamp ON or OFF.
 class UvLampControlCard extends StatelessWidget {
@@ -8,6 +9,7 @@ class UvLampControlCard extends StatelessWidget {
   final bool isOn;
   final bool? actualHardwareState;
   final bool isEspOnline;
+  final ActuatorSyncState? syncState;
   final Color accentColor;
   final ValueChanged<bool> onChanged;
 
@@ -18,14 +20,58 @@ class UvLampControlCard extends StatelessWidget {
     required this.isOn,
     this.actualHardwareState,
     this.isEspOnline = false,
+    this.syncState,
     this.accentColor = AppColors.uvPurple,
     required this.onChanged,
   });
 
+  ActuatorSyncState get _effectiveSyncState {
+    if (syncState != null) return syncState!;
+    if (isEspOnline &&
+        actualHardwareState != null &&
+        actualHardwareState != isOn) {
+      return ActuatorSyncState.waitingEsp32;
+    }
+    return ActuatorSyncState.synced;
+  }
+
   @override
   Widget build(BuildContext context) {
     final activeIconColor = isOn ? accentColor : AppColors.textMuted;
-    final statusColor = isOn ? AppColors.statusNormal : AppColors.textMuted;
+    final state = _effectiveSyncState;
+
+    final (Color dotColor, Color textColor, String label) = switch (state) {
+      ActuatorSyncState.waitingFirebase => (
+          AppColors.statusWarning,
+          AppColors.statusWarning,
+          'Mengirim ke Firebase...',
+        ),
+      ActuatorSyncState.waitingEsp32 => (
+          AppColors.statusWarning,
+          AppColors.statusWarning,
+          'Menunggu ESP32...',
+        ),
+      ActuatorSyncState.espTimeout => (
+          AppColors.statusCritical,
+          AppColors.statusCritical,
+          'ESP32 belum merespons',
+        ),
+      ActuatorSyncState.failSafe => (
+          AppColors.statusCritical,
+          AppColors.statusCritical,
+          'Fail-safe aktif (OFF)',
+        ),
+      ActuatorSyncState.espOffline => (
+          AppColors.statusOffline,
+          AppColors.textMuted,
+          'ESP32 offline • ${isOn ? 'ON' : 'OFF'}',
+        ),
+      ActuatorSyncState.synced => (
+          isOn ? AppColors.statusNormal : AppColors.statusOffline,
+          isOn ? AppColors.statusNormal : AppColors.textMuted,
+          isOn ? 'Aktif • ON' : 'Mati • OFF',
+        ),
+    };
 
     return AnimatedContainer(
       duration: const Duration(milliseconds: 200),
@@ -94,31 +140,17 @@ class UvLampControlCard extends StatelessWidget {
                       height: 6,
                       decoration: BoxDecoration(
                         shape: BoxShape.circle,
-                        color: (isEspOnline &&
-                                actualHardwareState != null &&
-                                actualHardwareState != isOn)
-                            ? AppColors.statusWarning
-                            : isOn
-                                ? AppColors.statusNormal
-                                : AppColors.statusOffline,
+                        color: dotColor,
                       ),
                     ),
                     const SizedBox(width: 5),
                     Expanded(
                       child: Text(
-                        (isEspOnline &&
-                                actualHardwareState != null &&
-                                actualHardwareState != isOn)
-                            ? 'Menunggu ESP32...'
-                            : (isOn ? 'Aktif • ON' : 'Mati • OFF'),
+                        label,
                         style: TextStyle(
                           fontSize: 11,
                           fontWeight: FontWeight.w700,
-                          color: (isEspOnline &&
-                                  actualHardwareState != null &&
-                                  actualHardwareState != isOn)
-                              ? AppColors.statusWarning
-                              : statusColor,
+                          color: textColor,
                         ),
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
