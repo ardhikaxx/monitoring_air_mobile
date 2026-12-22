@@ -21,10 +21,15 @@ class FakeIotBackendService implements IotBackendService {
   final _sensorCtrl = StreamController<FirebaseSensorSnapshot>.broadcast();
   final _scanCtrl = StreamController<WifiScanState>.broadcast();
   final _wifiStatusCtrl = StreamController<WifiSwitchStatus>.broadcast();
+  final _connectedCtrl = StreamController<bool>.broadcast();
+  final _timeOffsetCtrl = StreamController<int>.broadcast();
   final _errorCtrl = StreamController<String>.broadcast();
 
   final List<Map<String, dynamic>> pumpCommands = [];
   final List<bool> uvCommands = [];
+  bool failPumpWrites = false;
+  bool failUvWrites = false;
+  Completer<void>? pendingPumpWriteCompleter;
   int scanRequestCount = 0;
   int wifiResetCount = 0;
   FirebaseSensorSnapshot? latestSnapshotToFetch;
@@ -46,6 +51,9 @@ class FakeIotBackendService implements IotBackendService {
   @override
   Future<void> setUvLampState({required bool isOn}) async {
     uvCommands.add(isOn);
+    if (failUvWrites) {
+      throw Exception('permission-denied');
+    }
   }
 
   @override
@@ -60,7 +68,21 @@ class FakeIotBackendService implements IotBackendService {
   Stream<WifiSwitchStatus> get wifiSwitchStatusStream => _wifiStatusCtrl.stream;
 
   @override
+  Stream<bool> get backendConnectedStream => _connectedCtrl.stream;
+
+  @override
+  Stream<int> get serverTimeOffsetStream => _timeOffsetCtrl.stream;
+
+  @override
   Stream<String> get errorStream => _errorCtrl.stream;
+
+  void emitBackendConnected(bool connected) {
+    _connectedCtrl.add(connected);
+  }
+
+  void emitServerTimeOffset(int offsetMs) {
+    _timeOffsetCtrl.add(offsetMs);
+  }
 
   void emitPumps(bool p1, bool p2, {bool uv = false}) {
     _pumpCtrl.add(PumpControlState(pump1: p1, pump2: p2, uv: uv));
@@ -100,6 +122,12 @@ class FakeIotBackendService implements IotBackendService {
     required bool isOn,
   }) async {
     pumpCommands.add({'pump': pumpNumber, 'isOn': isOn});
+    if (pendingPumpWriteCompleter != null) {
+      await pendingPumpWriteCompleter!.future;
+    }
+    if (failPumpWrites) {
+      throw Exception('network error');
+    }
   }
 
   @override
@@ -122,6 +150,8 @@ class FakeIotBackendService implements IotBackendService {
     _sensorCtrl.close();
     _scanCtrl.close();
     _wifiStatusCtrl.close();
+    _connectedCtrl.close();
+    _timeOffsetCtrl.close();
     _errorCtrl.close();
   }
 }
@@ -522,5 +552,119 @@ void main() {
     await tester.pump();
     expect(find.byType(SensorMiniChart), findsOneWidget);
     expect(find.text('Tren Pembacaan'), findsOneWidget);
+  });
+
+  test('Actuator sync tracks serverTimeOffset, in-flight guard, rollback, and fail-safe', () async {
+    final fakeBackend = FakeIotBackendService();
+    final provider = SensorSimulationProvider(iotService: fakeBackend);
+    final notifications = <String>[];
+    final notifSub = provider.notificationEvents.listen(notifications.add);
+
+    // 1. Clock skew: phone is 60s ahead of Firebase server, so offset is -60000ms.
+    final serverNow = DateTime.now().millisecondsSinceEpoch - 60000;
+    fakeBackend.emitDevice(
+      Esp32DeviceState(
+        online: true,
+        deviceId: 'ESP32-32S-DOIT-38PIN',
+        ssid: 'BPN-BONDOWOSO',
+        ip: '192.168.1.243',
+        rssi: -61,
+        uptimeSec: 100,
+        pump1Actual: true,
+        pump2Actual: true,
+        uvActual: true,
+        sseConnected: true,
+        controlsReady: true,
+        failSafeActive: false,
+        freeHeap: 112000,
+        firmware: '3.3.0',
+        lastSeenMs: serverNow - 3000,
+      ),
+    );
+    await Future<void>.delayed(const Duration(milliseconds: 20));
+    // Before offset arrives, stale relative to skewed phone clock
+    expect(provider.isEsp32Online, isFalse);
+
+    // After serverTimeOffset arrives, ESP32 is accurately online!
+    fakeBackend.emitServerTimeOffset(-60000);
+    await Future<void>.delayed(const Duration(milliseconds: 20));
+    expect(provider.isEsp32Online, isTrue);
+    expect(provider.inletPumpSyncState, ActuatorSyncState.synced);
+
+    // 2. In-flight guard: toggle pump1 OFF while write is pending; stale echo (true) must not flicker back
+    fakeBackend.pendingPumpWriteCompleter = Completer<void>();
+    fakeBackend.emitBackendConnected(false);
+    await Future<void>.delayed(const Duration(milliseconds: 10));
+
+    provider.setInletPump(false);
+    expect(provider.isInletPumpOn, isFalse);
+    expect(provider.inletPumpSyncState, ActuatorSyncState.waitingFirebase);
+
+    fakeBackend.emitPumps(true, true, uv: true);
+    await Future<void>.delayed(const Duration(milliseconds: 20));
+    expect(provider.isInletPumpOn, isFalse); // guarded while in-flight
+
+    fakeBackend.emitBackendConnected(true);
+    fakeBackend.pendingPumpWriteCompleter!.complete();
+    fakeBackend.pendingPumpWriteCompleter = null;
+    await Future<void>.delayed(const Duration(milliseconds: 20));
+    expect(provider.inletPumpSyncState, ActuatorSyncState.waitingEsp32);
+
+    // Once ESP32 confirms pump1Actual=false, sync state returns to synced
+    fakeBackend.emitDevice(
+      Esp32DeviceState(
+        online: true,
+        deviceId: 'ESP32-32S-DOIT-38PIN',
+        ssid: 'BPN-BONDOWOSO',
+        ip: '192.168.1.243',
+        rssi: -61,
+        uptimeSec: 102,
+        pump1Actual: false,
+        pump2Actual: true,
+        uvActual: true,
+        sseConnected: true,
+        controlsReady: true,
+        failSafeActive: false,
+        freeHeap: 112000,
+        firmware: '3.3.0',
+        lastSeenMs: serverNow - 1000,
+      ),
+    );
+    await Future<void>.delayed(const Duration(milliseconds: 20));
+    expect(provider.inletPumpSyncState, ActuatorSyncState.synced);
+
+    // 3. Rollback on Firebase write failure for UV lamp
+    fakeBackend.failUvWrites = true;
+    provider.setUvLamp(false);
+    await Future<void>.delayed(const Duration(milliseconds: 30));
+    expect(provider.isUvLampOn, isTrue); // rolled back!
+    expect(provider.controlError, contains('Lampu UV'));
+    expect(notifications.any((m) => m.contains('Gagal mengirim perintah Lampu UV')), isTrue);
+
+    // 4. Fail-safe state surfaces explicitly on provider
+    fakeBackend.emitDevice(
+      Esp32DeviceState(
+        online: true,
+        deviceId: 'ESP32-32S-DOIT-38PIN',
+        ssid: 'BPN-BONDOWOSO',
+        ip: '192.168.1.243',
+        rssi: -61,
+        uptimeSec: 110,
+        pump1Actual: false,
+        pump2Actual: false,
+        uvActual: false,
+        sseConnected: false,
+        controlsReady: true,
+        failSafeActive: true,
+        firmware: '3.3.0',
+        lastSeenMs: serverNow,
+      ),
+    );
+    await Future<void>.delayed(const Duration(milliseconds: 20));
+    expect(provider.isFailSafeActive, isTrue);
+    expect(provider.outletPumpSyncState, ActuatorSyncState.failSafe);
+
+    await notifSub.cancel();
+    provider.dispose();
   });
 }
