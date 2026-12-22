@@ -775,6 +775,22 @@ class _Esp32WifiSheetState extends State<Esp32WifiSheet> {
               color: AppColors.techBlue,
             ),
           ),
+          if (espState != null && _selectedMode == 0 && activeOnline) ...[
+            const SizedBox(height: 3),
+            Text(
+              'SSE: ${espState.sseConnected == null ? "-" : (espState.sseConnected! ? "Aktif" : "Polling")}  •  '
+              'Kontrol: ${espState.controlsReady ? "Siap" : "Sinkronisasi"}  •  '
+              'Fail-safe: ${espState.failSafeActive ? "AKTIF" : "Aman"}'
+              '${espState.freeHeap > 0 ? "  •  Heap: ${(espState.freeHeap / 1024).toStringAsFixed(0)}KB" : ""}',
+              style: TextStyle(
+                fontSize: 9.5,
+                fontWeight: FontWeight.w600,
+                color: espState.failSafeActive
+                    ? AppColors.statusCritical
+                    : AppColors.textSecondary,
+              ),
+            ),
+          ],
         ],
       ),
     );
