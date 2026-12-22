@@ -34,11 +34,41 @@ class SensorSimulationProvider with ChangeNotifier {
   Esp32DeviceState? _esp32DeviceState;
   FirebaseSensorSnapshot? _latestSensorSnapshot;
   bool _hasRealtimeSensorData = false;
+  bool _isBackendConnected = true;
+  int _serverTimeOffsetMs = 0;
   String? _firebaseError;
   String? _sensorsError;
+  String? _controlError;
   List<WifiNetworkItem> _scannedWifiNetworks = const [];
   bool _isScanningWifi = false;
+  Timer? _wifiScanTimeoutTimer;
+  Timer? _controlWatchdogTimer;
   WifiSwitchStatus? _wifiSwitchStatus;
+
+  // Per-actuator command tracking (in-flight write, sequence, timestamp)
+  final Map<String, bool> _actuatorInFlight = {
+    'pump1': false,
+    'pump2': false,
+    'uv': false,
+  };
+  final Map<String, int> _actuatorCommandSeq = {
+    'pump1': 0,
+    'pump2': 0,
+    'uv': 0,
+  };
+  final Map<String, int> _actuatorCommandAtMs = {
+    'pump1': 0,
+    'pump2': 0,
+    'uv': 0,
+  };
+  final Map<String, bool> _actuatorTimedOut = {
+    'pump1': false,
+    'pump2': false,
+    'uv': false,
+  };
+
+  static const int _controlAckTimeoutMs = 10000;
+  static const int _sensorStaleMs = 15000;
 
   // Stream/callback for important notification events (SnackBar)
   final StreamController<String> _notificationStreamController =
@@ -61,15 +91,17 @@ class SensorSimulationProvider with ChangeNotifier {
 
   Future<void> _loadSavedSettings() async {
     _updateInterval = await StorageService.getUpdateInterval();
-    final savedInletPump = await StorageService.getPumpState(isInlet: true);
-    final savedOutletPump = await StorageService.getPumpState(isInlet: false);
-    final savedUvLamp = await StorageService.getUvLampState();
-    if (!_pumpStateDirty) {
-      _isInletPumpOn = savedInletPump;
-      _isOutletPumpOn = savedOutletPump;
-    }
-    if (!_uvLampStateDirty) {
-      _isUvLampOn = savedUvLamp;
+    if (iotService == null) {
+      final savedInletPump = await StorageService.getPumpState(isInlet: true);
+      final savedOutletPump = await StorageService.getPumpState(isInlet: false);
+      final savedUvLamp = await StorageService.getUvLampState();
+      if (!_pumpStateDirty) {
+        _isInletPumpOn = savedInletPump;
+        _isOutletPumpOn = savedOutletPump;
+      }
+      if (!_uvLampStateDirty) {
+        _isUvLampOn = savedUvLamp;
+      }
     }
     final thresholds = await StorageService.getCustomThresholds();
     updateSensorThreshold('SEN-IN-OUT-TURB', 0.0, thresholds['turbidityOutlet'] ?? 5.0);
@@ -91,35 +123,108 @@ class SensorSimulationProvider with ChangeNotifier {
   bool get isUvLampOn => _isUvLampOn;
   bool get hasIotBackend => iotService != null;
   bool get hasRealtimeSensorData => _hasRealtimeSensorData;
+  bool get isBackendConnected => _isBackendConnected;
+  int get serverNowMs => DateTime.now().millisecondsSinceEpoch + _serverTimeOffsetMs;
+  bool get isSensorDataStale {
+    if (!_hasRealtimeSensorData || _latestSensorSnapshot == null) return false;
+    final lastMs = _latestSensorSnapshot!.lastUpdateMs;
+    if (lastMs <= 0) return false;
+    return (serverNowMs - lastMs) > _sensorStaleMs;
+  }
+  bool get isFailSafeActive => _esp32DeviceState?.failSafeActive ?? false;
   FirebaseSensorSnapshot? get latestSensorSnapshot => _latestSensorSnapshot;
   Esp32DeviceState? get esp32DeviceState => _esp32DeviceState;
   bool get isEsp32Online =>
-      _esp32DeviceState?.isFreshAt(DateTime.now().millisecondsSinceEpoch) ??
-      false;
-  String? get firebaseError => _sensorsError ?? _firebaseError;
+      _esp32DeviceState?.isFreshAt(serverNowMs) ?? false;
+  String? get controlError => _controlError;
+  String? get firebaseError => _sensorsError ?? _controlError ?? _firebaseError;
+  ActuatorSyncState get inletPumpSyncState =>
+      _computeActuatorSyncState('pump1', _isInletPumpOn, _esp32DeviceState?.pump1Actual);
+  ActuatorSyncState get outletPumpSyncState =>
+      _computeActuatorSyncState('pump2', _isOutletPumpOn, _esp32DeviceState?.pump2Actual);
+  ActuatorSyncState get uvLampSyncState =>
+      _computeActuatorSyncState('uv', _isUvLampOn, _esp32DeviceState?.uvActual);
   List<WifiNetworkItem> get scannedWifiNetworks => _scannedWifiNetworks;
   bool get isScanningWifi => _isScanningWifi;
   WifiSwitchStatus? get wifiSwitchStatus => _wifiSwitchStatus;
   DemoScenario get currentScenario => _simulationService.activeScenario;
+
+  ActuatorSyncState _computeActuatorSyncState(
+    String key,
+    bool desiredState,
+    bool? actualState,
+  ) {
+    if (iotService == null) return ActuatorSyncState.synced;
+    if (_actuatorInFlight[key] == true && !_isBackendConnected) {
+      return ActuatorSyncState.waitingFirebase;
+    }
+    if (!isEsp32Online) {
+      return _actuatorInFlight[key] == true
+          ? ActuatorSyncState.waitingFirebase
+          : ActuatorSyncState.espOffline;
+    }
+    if (isFailSafeActive && desiredState && actualState == false) {
+      return ActuatorSyncState.failSafe;
+    }
+    if (actualState != null && actualState != desiredState) {
+      if (_actuatorTimedOut[key] == true) {
+        return ActuatorSyncState.espTimeout;
+      }
+      return ActuatorSyncState.waitingEsp32;
+    }
+    return ActuatorSyncState.synced;
+  }
 
   void _initIotConnection() {
     final service = iotService;
     if (service == null) return;
 
     _iotSubscriptions.add(
+      service.backendConnectedStream.listen((connected) {
+        if (_isBackendConnected != connected) {
+          _isBackendConnected = connected;
+          notifyListeners();
+        }
+      }),
+    );
+
+    _iotSubscriptions.add(
+      service.serverTimeOffsetStream.listen((offsetMs) {
+        _serverTimeOffsetMs = offsetMs;
+        if (_esp32DeviceState != null) {
+          final online = _esp32DeviceState!.isFreshAt(serverNowMs);
+          final targetStatus = online
+              ? DeviceConnectionStatus.online
+              : DeviceConnectionStatus.offline;
+          if (_device.status != targetStatus) {
+            _device = _device.copyWith(status: targetStatus);
+          }
+        }
+        notifyListeners();
+      }),
+    );
+
+    _iotSubscriptions.add(
       service.pumpControlsStream.listen((state) {
-        final changed =
-            _isInletPumpOn != state.pump1 ||
-            _isOutletPumpOn != state.pump2 ||
-            _isUvLampOn != state.uv;
+        bool changed = false;
+        if (_actuatorInFlight['pump1'] != true && _isInletPumpOn != state.pump1) {
+          _isInletPumpOn = state.pump1;
+          changed = true;
+        }
+        if (_actuatorInFlight['pump2'] != true && _isOutletPumpOn != state.pump2) {
+          _isOutletPumpOn = state.pump2;
+          changed = true;
+        }
+        if (_actuatorInFlight['uv'] != true && _isUvLampOn != state.uv) {
+          _isUvLampOn = state.uv;
+          changed = true;
+        }
         _pumpStateDirty = true;
         _uvLampStateDirty = true;
-        _isInletPumpOn = state.pump1;
-        _isOutletPumpOn = state.pump2;
-        _isUvLampOn = state.uv;
-        StorageService.savePumpState(isInlet: true, isOn: state.pump1);
-        StorageService.savePumpState(isInlet: false, isOn: state.pump2);
-        StorageService.saveUvLampState(isOn: state.uv);
+        StorageService.savePumpState(isInlet: true, isOn: _isInletPumpOn);
+        StorageService.savePumpState(isInlet: false, isOn: _isOutletPumpOn);
+        StorageService.saveUvLampState(isOn: _isUvLampOn);
+        _reconcileActuatorWatchdog();
         if (changed) {
           notifyListeners();
         }
@@ -140,8 +245,18 @@ class SensorSimulationProvider with ChangeNotifier {
         } else if (espState.sensorsHttpCode >= 200 && espState.sensorsHttpCode < 300) {
           _sensorsError = null;
         }
-        final online =
-            espState.isFreshAt(DateTime.now().millisecondsSinceEpoch);
+        if (espState.pump1Actual == _isInletPumpOn) {
+          _actuatorTimedOut['pump1'] = false;
+        }
+        if (espState.pump2Actual == _isOutletPumpOn) {
+          _actuatorTimedOut['pump2'] = false;
+        }
+        if (espState.uvActual == _isUvLampOn) {
+          _actuatorTimedOut['uv'] = false;
+        }
+        _reconcileActuatorWatchdog();
+
+        final online = espState.isFreshAt(serverNowMs);
         _device = _device.copyWith(
           deviceId: espState.deviceId,
           status: online
@@ -162,6 +277,7 @@ class SensorSimulationProvider with ChangeNotifier {
 
     _iotSubscriptions.add(
       service.wifiScanStream.listen((scanState) {
+        _wifiScanTimeoutTimer?.cancel();
         _scannedWifiNetworks = scanState.networks;
         _isScanningWifi = false;
         notifyListeners();
@@ -179,9 +295,12 @@ class SensorSimulationProvider with ChangeNotifier {
       service.errorStream.listen((errMsg) {
         if (errMsg.contains('/sensors') || errMsg.contains('"sensors"')) {
           _sensorsError = errMsg;
+        } else if (errMsg.contains('/controls') || errMsg.contains('"controls"')) {
+          _controlError = errMsg;
         } else {
           _firebaseError = errMsg;
         }
+        _wifiScanTimeoutTimer?.cancel();
         _isScanningWifi = false;
         notifyListeners();
       }),
@@ -381,12 +500,22 @@ class SensorSimulationProvider with ChangeNotifier {
   Future<void> requestEsp32WifiScan() async {
     final service = iotService;
     if (service == null) return;
+    _wifiScanTimeoutTimer?.cancel();
     _isScanningWifi = true;
     _firebaseError = null;
     notifyListeners();
     try {
       await service.requestWifiScan();
+      _wifiScanTimeoutTimer = Timer(const Duration(seconds: 20), () {
+        if (_isScanningWifi) {
+          _isScanningWifi = false;
+          _firebaseError =
+              'Scan Wi-Fi timeout. Pastikan ESP32 online dan terhubung ke Firebase.';
+          notifyListeners();
+        }
+      });
     } catch (e) {
+      _wifiScanTimeoutTimer?.cancel();
       _isScanningWifi = false;
       _firebaseError = e.toString();
       notifyListeners();
@@ -595,11 +724,70 @@ class SensorSimulationProvider with ChangeNotifier {
     _setPumpState(isInlet: false, isOn: isOn);
   }
 
+  void _reconcileActuatorWatchdog() {
+    if (iotService == null) {
+      _controlWatchdogTimer?.cancel();
+      _controlWatchdogTimer = null;
+      return;
+    }
+
+    final esp = _esp32DeviceState;
+    final online = isEsp32Online;
+    bool hasPending = false;
+    bool timedOutNow = false;
+    final nowMs = DateTime.now().millisecondsSinceEpoch;
+
+    final entries = <(String, bool, bool?)>[
+      ('pump1', _isInletPumpOn, esp?.pump1Actual),
+      ('pump2', _isOutletPumpOn, esp?.pump2Actual),
+      ('uv', _isUvLampOn, esp?.uvActual),
+    ];
+
+    for (final (key, desired, actual) in entries) {
+      final mismatch = online && actual != null && actual != desired;
+      if (!mismatch) {
+        _actuatorTimedOut[key] = false;
+        continue;
+      }
+      final cmdAt = _actuatorCommandAtMs[key] ?? 0;
+      if (cmdAt > 0 && (nowMs - cmdAt) >= _controlAckTimeoutMs) {
+        if (_actuatorTimedOut[key] != true) {
+          _actuatorTimedOut[key] = true;
+          timedOutNow = true;
+        }
+      } else {
+        hasPending = true;
+      }
+    }
+
+    if (timedOutNow) {
+      _emitNotification('ESP32 belum merespons perintah kontrol. Periksa koneksi ESP32.');
+      notifyListeners();
+    }
+
+    if (hasPending) {
+      _controlWatchdogTimer ??= Timer.periodic(
+        const Duration(seconds: 1),
+        (_) => _reconcileActuatorWatchdog(),
+      );
+    } else {
+      _controlWatchdogTimer?.cancel();
+      _controlWatchdogTimer = null;
+    }
+  }
+
   void _setPumpState({required bool isInlet, required bool isOn}) {
     final current = isInlet ? _isInletPumpOn : _isOutletPumpOn;
     if (current == isOn) return;
 
+    final key = isInlet ? 'pump1' : 'pump2';
+    final previous = current;
+    final seq = (_actuatorCommandSeq[key] ?? 0) + 1;
+    _actuatorCommandSeq[key] = seq;
+    _actuatorCommandAtMs[key] = DateTime.now().millisecondsSinceEpoch;
+    _actuatorTimedOut[key] = false;
     _pumpStateDirty = true;
+
     if (isInlet) {
       _isInletPumpOn = isOn;
     } else {
@@ -608,24 +796,48 @@ class SensorSimulationProvider with ChangeNotifier {
 
     StorageService.savePumpState(isInlet: isInlet, isOn: isOn);
 
+    final pumpName = isInlet ? 'Pompa Inlet' : 'Pompa Outlet';
+    final statusLabel = isOn ? 'dinyalakan (ON)' : 'dimatikan (OFF)';
+
     if (iotService != null) {
+      _actuatorInFlight[key] = true;
+      _controlError = null;
+      _reconcileActuatorWatchdog();
       iotService!
           .setPumpState(pumpNumber: isInlet ? 1 : 2, isOn: isOn)
-          .catchError((Object err) {
-        _firebaseError = err.toString();
-        _emitNotification('Gagal mengirim perintah pompa ke Firebase.');
-        notifyListeners();
+          .then((_) {
+        if (_actuatorCommandSeq[key] == seq) {
+          _actuatorInFlight[key] = false;
+          _controlError = null;
+          _reconcileActuatorWatchdog();
+          notifyListeners();
+        }
+      }).catchError((Object err) {
+        if (_actuatorCommandSeq[key] == seq) {
+          _actuatorInFlight[key] = false;
+          _actuatorTimedOut[key] = false;
+          if (isInlet) {
+            _isInletPumpOn = previous;
+          } else {
+            _isOutletPumpOn = previous;
+          }
+          StorageService.savePumpState(isInlet: isInlet, isOn: previous);
+          _controlError = 'Gagal mengirim perintah $pumpName ke Firebase.';
+          _emitNotification(_controlError!);
+          _reconcileActuatorWatchdog();
+          notifyListeners();
+        }
       });
     }
 
-    final pumpName = isInlet ? 'Pompa Inlet' : 'Pompa Outlet';
-    final statusLabel = isOn ? 'dinyalakan (ON)' : 'dimatikan (OFF)';
     _addActivity(
       title: '$pumpName ${isOn ? 'Aktif' : 'Nonaktif'}',
       description: '$pumpName telah $statusLabel melalui kontrol dashboard.',
       type: isOn ? ActivityType.success : ActivityType.warning,
     );
-    _emitNotification('$pumpName $statusLabel.');
+    if (iotService == null) {
+      _emitNotification('$pumpName $statusLabel.');
+    }
     notifyListeners();
   }
 
@@ -633,25 +845,51 @@ class SensorSimulationProvider with ChangeNotifier {
   void setUvLamp(bool isOn) {
     if (_isUvLampOn == isOn) return;
 
+    const key = 'uv';
+    final previous = _isUvLampOn;
+    final seq = (_actuatorCommandSeq[key] ?? 0) + 1;
+    _actuatorCommandSeq[key] = seq;
+    _actuatorCommandAtMs[key] = DateTime.now().millisecondsSinceEpoch;
+    _actuatorTimedOut[key] = false;
     _uvLampStateDirty = true;
     _isUvLampOn = isOn;
 
     StorageService.saveUvLampState(isOn: isOn);
+    final statusLabel = isOn ? 'dinyalakan (ON)' : 'dimatikan (OFF)';
+
     if (iotService != null) {
-      iotService!.setUvLampState(isOn: isOn).catchError((Object err) {
-        _firebaseError = err.toString();
-        _emitNotification('Gagal mengirim perintah Lampu UV ke Firebase.');
-        notifyListeners();
+      _actuatorInFlight[key] = true;
+      _controlError = null;
+      _reconcileActuatorWatchdog();
+      iotService!.setUvLampState(isOn: isOn).then((_) {
+        if (_actuatorCommandSeq[key] == seq) {
+          _actuatorInFlight[key] = false;
+          _controlError = null;
+          _reconcileActuatorWatchdog();
+          notifyListeners();
+        }
+      }).catchError((Object err) {
+        if (_actuatorCommandSeq[key] == seq) {
+          _actuatorInFlight[key] = false;
+          _actuatorTimedOut[key] = false;
+          _isUvLampOn = previous;
+          StorageService.saveUvLampState(isOn: previous);
+          _controlError = 'Gagal mengirim perintah Lampu UV ke Firebase.';
+          _emitNotification(_controlError!);
+          _reconcileActuatorWatchdog();
+          notifyListeners();
+        }
       });
     }
 
-    final statusLabel = isOn ? 'dinyalakan (ON)' : 'dimatikan (OFF)';
     _addActivity(
       title: 'Lampu UV ${isOn ? 'Aktif' : 'Nonaktif'}',
       description: 'Lampu UV disinfeksi telah $statusLabel melalui kontrol dashboard.',
       type: isOn ? ActivityType.success : ActivityType.warning,
     );
-    _emitNotification('Lampu UV $statusLabel.');
+    if (iotService == null) {
+      _emitNotification('Lampu UV $statusLabel.');
+    }
     notifyListeners();
   }
 
@@ -943,6 +1181,8 @@ class SensorSimulationProvider with ChangeNotifier {
   @override
   void dispose() {
     _simulationTimer?.cancel();
+    _wifiScanTimeoutTimer?.cancel();
+    _controlWatchdogTimer?.cancel();
     for (final sub in _iotSubscriptions) {
       sub.cancel();
     }
